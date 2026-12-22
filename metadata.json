@@ -1,0 +1,6 @@
+{
+  "name": "BidDrive",
+  "description": "Fair-fare ride hailing, intercity travel, and cargo transport booking where riders offer their fare and drivers claim or counter-offer in real time.",
+  "requestFramePermissions": ["geolocation", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

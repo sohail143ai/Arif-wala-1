@@ -1,0 +1,140 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator account registry document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["owner", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "AdminSettings": {
+      "title": "AdminSettings",
+      "description": "Company commission, government tax rates, payout schedule, and vehicle fare rate card.",
+      "type": "object",
+      "properties": {
+        "commissionPct": { "type": "number" },
+        "praTaxPct": { "type": "number" },
+        "whtTaxPct": { "type": "number" },
+        "fedTaxPct": { "type": "number" },
+        "autoDeductCommission": { "type": "boolean" },
+        "payoutCutoff": { "type": "string", "maxLength": 60 },
+        "taxFilingDay": { "type": "integer" },
+        "adminPhone": { "type": "string", "maxLength": 40 },
+        "adminEmail": { "type": "string", "maxLength": 120 },
+        "webhookEndpoint": { "type": "string", "maxLength": 240 },
+        "fareRates": { "type": "array" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["commissionPct", "praTaxPct", "whtTaxPct", "fedTaxPct", "autoDeductCommission", "payoutCutoff", "taxFilingDay", "adminPhone", "adminEmail", "webhookEndpoint", "fareRates", "updatedBy", "updatedAt"]
+    },
+    "DriverProfile": {
+      "title": "DriverProfile",
+      "description": "Driver registration metadata, KYC completion count, preferred payment method, and intercity hub choices (no raw image blobs).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "city": { "type": "string", "maxLength": 60 },
+        "vehicleType": { "type": "string", "enum": ["mini", "sedan", "auto", "moto", "freight", "intercity"] },
+        "vehicleModel": { "type": "string", "maxLength": 80 },
+        "plateNumber": { "type": "string", "maxLength": 32 },
+        "cnicNumber": { "type": "string", "maxLength": 32 },
+        "licenseNumber": { "type": "string", "maxLength": 40 },
+        "docsCount": { "type": "integer" },
+        "registrationStatus": { "type": "string", "enum": ["draft", "submitted", "verified"] },
+        "preferredPayment": { "type": "string", "enum": ["easypaisa", "jazzcash", "cash", "bank"] },
+        "intercityCities": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "fullName", "phone", "city", "vehicleType", "vehicleModel", "plateNumber", "cnicNumber", "licenseNumber", "docsCount", "registrationStatus", "preferredPayment", "intercityCities", "createdAt", "updatedAt"]
+    },
+    "CustomerProfile": {
+      "title": "CustomerProfile",
+      "description": "Customer sign-up metadata and admin approval / OTP status (PII restricted to owner and admin).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 120 },
+        "cnicNumber": { "type": "string", "maxLength": 32 },
+        "hasPhoto": { "type": "boolean" },
+        "hasCnicFront": { "type": "boolean" },
+        "hasCnicBack": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["unregistered", "pending_approval", "otp_sent", "verified"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "fullName", "phone", "email", "cnicNumber", "hasPhoto", "hasCnicFront", "hasCnicBack", "status", "createdAt", "updatedAt"]
+    },
+    "CompanyLedgerEntry": {
+      "title": "CompanyLedgerEntry",
+      "description": "Immutable auto-commission deposit ledger entry credited to the company account when a driver takes a ride.",
+      "type": "object",
+      "properties": {
+        "driverId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "driverName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "grossFare": { "type": "number" },
+        "commissionPct": { "type": "number" },
+        "commissionAmount": { "type": "number" },
+        "source": { "type": "string", "enum": ["city_ride", "intercity", "radar"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["driverId", "driverName", "title", "grossFare", "commissionPct", "commissionAmount", "source", "createdAt"]
+    },
+    "RideRecord": {
+      "title": "RideRecord",
+      "description": "Completed or cancelled ride record synced for user history and admin revenue/tax reporting.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "driverName": { "type": "string", "maxLength": 100 },
+        "pickupName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "dropName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "vehicleId": { "type": "string", "enum": ["mini", "sedan", "auto", "moto", "freight", "intercity"] },
+        "distanceKm": { "type": "number" },
+        "agreedFare": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["cash", "upi", "card", "wallet", "easypaisa", "jazzcash", "bank"] },
+        "status": { "type": "string", "enum": ["completed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "driverName", "pickupName", "dropName", "vehicleId", "distanceKm", "agreedFare", "paymentMethod", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "AdminRecord" },
+      "description": "Trusted admin role documents managed by the owner/admins."
+    },
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "AdminSettings" },
+      "description": "Global company rates, taxes, commission %, and payout schedule (configId = 'adminSettings')."
+    },
+    "/driverProfiles/{driverId}": {
+      "schema": { "$ref": "DriverProfile" },
+      "description": "Driver KYC metadata and payout preferences keyed by Firebase Auth UID."
+    },
+    "/customerProfiles/{customerId}": {
+      "schema": { "$ref": "CustomerProfile" },
+      "description": "Customer sign-up metadata and verification state keyed by Firebase Auth UID."
+    },
+    "/companyLedger/{entryId}": {
+      "schema": { "$ref": "CompanyLedgerEntry" },
+      "description": "Auto-commission deposits credited to Company ka Khata."
+    },
+    "/rides/{rideId}": {
+      "schema": { "$ref": "RideRecord" },
+      "description": "Completed/cancelled ride records for history and admin ledger analytics."
+    }
+  }
+}

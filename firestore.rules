@@ -1,0 +1,335 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net — default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Security Primitives ----
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'amir81467153@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // ---- Entity Validation Blueprints ----
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'role', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.role in ['owner', 'admin']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminSettings(data) {
+      return data.keys().hasAll([
+          'commissionPct', 'praTaxPct', 'whtTaxPct', 'fedTaxPct',
+          'autoDeductCommission', 'payoutCutoff', 'taxFilingDay',
+          'adminPhone', 'adminEmail', 'webhookEndpoint', 'fareRates',
+          'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'commissionPct', 'praTaxPct', 'whtTaxPct', 'fedTaxPct',
+          'autoDeductCommission', 'payoutCutoff', 'taxFilingDay',
+          'adminPhone', 'adminEmail', 'webhookEndpoint', 'fareRates',
+          'updatedBy', 'updatedAt'
+        ])
+        && data.commissionPct is number && data.commissionPct >= 0 && data.commissionPct <= 50
+        && data.praTaxPct is number && data.praTaxPct >= 0 && data.praTaxPct <= 30
+        && data.whtTaxPct is number && data.whtTaxPct >= 0 && data.whtTaxPct <= 20
+        && data.fedTaxPct is number && data.fedTaxPct >= 0 && data.fedTaxPct <= 20
+        && data.autoDeductCommission is bool
+        && data.payoutCutoff is string && data.payoutCutoff.size() <= 60
+        && data.taxFilingDay is int && data.taxFilingDay >= 1 && data.taxFilingDay <= 28
+        && data.adminPhone is string && data.adminPhone.size() <= 40
+        && data.adminEmail is string && data.adminEmail.size() <= 120
+        && data.webhookEndpoint is string && data.webhookEndpoint.size() <= 240
+        && data.fareRates is list && data.fareRates.size() >= 1 && data.fareRates.size() <= 12
+        && data.fareRates[0] is map
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDriverProfile(data) {
+      return data.keys().hasAll([
+          'ownerId', 'fullName', 'phone', 'city', 'vehicleType',
+          'vehicleModel', 'plateNumber', 'cnicNumber', 'licenseNumber',
+          'docsCount', 'registrationStatus', 'preferredPayment',
+          'intercityCities', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'fullName', 'phone', 'city', 'vehicleType',
+          'vehicleModel', 'plateNumber', 'cnicNumber', 'licenseNumber',
+          'docsCount', 'registrationStatus', 'preferredPayment',
+          'intercityCities', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100
+        && data.phone is string && data.phone.size() <= 32
+        && data.city is string && data.city.size() <= 60
+        && data.vehicleType in ['mini', 'sedan', 'auto', 'moto', 'freight', 'intercity']
+        && data.vehicleModel is string && data.vehicleModel.size() <= 80
+        && data.plateNumber is string && data.plateNumber.size() <= 32
+        && data.cnicNumber is string && data.cnicNumber.size() <= 32
+        && data.licenseNumber is string && data.licenseNumber.size() <= 40
+        && data.docsCount is int && data.docsCount >= 0 && data.docsCount <= 5
+        && data.registrationStatus in ['draft', 'submitted', 'verified']
+        && data.preferredPayment in ['easypaisa', 'jazzcash', 'cash', 'bank']
+        && data.intercityCities is list && data.intercityCities.size() <= 5
+        && (data.intercityCities.size() == 0 || data.intercityCities[0] is string)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomerProfile(data) {
+      return data.keys().hasAll([
+          'ownerId', 'fullName', 'phone', 'email', 'cnicNumber',
+          'hasPhoto', 'hasCnicFront', 'hasCnicBack', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'fullName', 'phone', 'email', 'cnicNumber',
+          'hasPhoto', 'hasCnicFront', 'hasCnicBack', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100
+        && data.phone is string && data.phone.size() <= 32
+        && data.email is string && data.email.size() <= 120
+        && data.cnicNumber is string && data.cnicNumber.size() <= 32
+        && data.hasPhoto is bool
+        && data.hasCnicFront is bool
+        && data.hasCnicBack is bool
+        && data.status in ['unregistered', 'pending_approval', 'otp_sent', 'verified']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCompanyLedgerEntry(data) {
+      return data.keys().hasAll([
+          'driverId', 'driverName', 'title', 'grossFare',
+          'commissionPct', 'commissionAmount', 'source', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'driverId', 'driverName', 'title', 'grossFare',
+          'commissionPct', 'commissionAmount', 'source', 'createdAt'
+        ])
+        && isValidId(data.driverId)
+        && data.driverName is string && data.driverName.size() >= 1 && data.driverName.size() <= 100
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.grossFare is number && data.grossFare > 0 && data.grossFare <= 500000
+        && data.commissionPct is number && data.commissionPct >= 0 && data.commissionPct <= 50
+        && data.commissionAmount is number && data.commissionAmount > 0 && data.commissionAmount <= 250000
+        && data.source in ['city_ride', 'intercity', 'radar']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRideRecord(data) {
+      return data.keys().hasAll([
+          'ownerId', 'driverName', 'pickupName', 'dropName',
+          'vehicleId', 'distanceKm', 'agreedFare', 'paymentMethod',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'driverName', 'pickupName', 'dropName',
+          'vehicleId', 'distanceKm', 'agreedFare', 'paymentMethod',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.driverName is string && data.driverName.size() <= 100
+        && data.pickupName is string && data.pickupName.size() >= 1 && data.pickupName.size() <= 120
+        && data.dropName is string && data.dropName.size() >= 1 && data.dropName.size() <= 120
+        && data.vehicleId in ['mini', 'sedan', 'auto', 'moto', 'freight', 'intercity']
+        && data.distanceKm is number && data.distanceKm >= 0 && data.distanceKm <= 5000
+        && data.agreedFare is number && data.agreedFare >= 0 && data.agreedFare <= 500000
+        && data.paymentMethod in ['cash', 'upi', 'card', 'wallet', 'easypaisa', 'jazzcash', 'bank']
+        && data.status in ['completed', 'cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- Collections ----
+
+    // 1. Trusted Admin Role Registry
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminUid)
+        && isAdmin()
+        && isValidAdminRecord(incoming())
+        && incoming().uid == adminUid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(adminUid)
+        && isAdmin()
+        && isValidAdminRecord(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'email']);
+      allow delete: if isValidId(adminUid) && isBootstrappedAdmin() && adminUid != request.auth.uid;
+    }
+
+    // 2. Global App Config & Admin Settings (rates, taxes, commission %, schedule)
+    match /appConfig/{configId} {
+      allow get: if isValidId(configId) && configId == 'adminSettings' && isVerifiedUser();
+      allow list: if false;
+      allow create: if isValidId(configId)
+        && configId == 'adminSettings'
+        && isAdmin()
+        && isValidAdminSettings(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(configId)
+        && configId == 'adminSettings'
+        && isAdmin()
+        && isValidAdminSettings(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'commissionPct', 'praTaxPct', 'whtTaxPct', 'fedTaxPct',
+          'autoDeductCommission', 'payoutCutoff', 'taxFilingDay',
+          'adminPhone', 'adminEmail', 'webhookEndpoint', 'fareRates',
+          'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 3. Driver KYC Profiles (PII isolated to owner & admin)
+    match /driverProfiles/{driverId} {
+      allow get: if isValidId(driverId) && (isOwner(driverId) || isAdmin());
+      allow list: if isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid);
+      allow create: if isValidId(driverId)
+        && isOwner(driverId)
+        && isValidDriverProfile(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().registrationStatus in ['draft', 'submitted']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(driverId)
+        && isVerifiedUser()
+        && isValidDriverProfile(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'registrationStatus', 'fullName', 'phone', 'city',
+            'vehicleType', 'vehicleModel', 'plateNumber', 'cnicNumber',
+            'licenseNumber', 'docsCount', 'preferredPayment',
+            'intercityCities', 'updatedAt'
+          ]))
+          || (
+            isOwner(driverId)
+            && incoming().registrationStatus in ['draft', 'submitted']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'phone', 'city', 'vehicleType', 'vehicleModel',
+              'plateNumber', 'cnicNumber', 'licenseNumber', 'docsCount',
+              'registrationStatus', 'preferredPayment', 'intercityCities',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(driverId) && isAdmin();
+    }
+
+    // 4. Customer KYC Profiles (PII isolated to owner & admin)
+    match /customerProfiles/{customerId} {
+      allow get: if isValidId(customerId) && (isOwner(customerId) || isAdmin());
+      allow list: if isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid);
+      allow create: if isValidId(customerId)
+        && isOwner(customerId)
+        && isValidCustomerProfile(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().status in ['unregistered', 'pending_approval']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(customerId)
+        && isVerifiedUser()
+        && isValidCustomerProfile(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'fullName', 'phone', 'email', 'cnicNumber',
+            'hasPhoto', 'hasCnicFront', 'hasCnicBack', 'updatedAt'
+          ]))
+          || (
+            isOwner(customerId)
+            && incoming().status in ['unregistered', 'pending_approval']
+            && existing().status != 'verified'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'phone', 'email', 'cnicNumber',
+              'hasPhoto', 'hasCnicFront', 'hasCnicBack', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(customerId) && isAdmin();
+    }
+
+    // 5. Company Auto-Commission Ledger (Company ka Khata)
+    match /companyLedger/{entryId} {
+      allow get: if isValidId(entryId) && (isAdmin() || (isVerifiedUser() && existing().driverId == request.auth.uid));
+      allow list: if isAdmin() || (isVerifiedUser() && existing().driverId == request.auth.uid);
+      allow create: if isValidId(entryId)
+        && isVerifiedUser()
+        && isValidCompanyLedgerEntry(incoming())
+        && incoming().driverId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(entryId) && isAdmin();
+    }
+
+    // 6. Completed / Cancelled Rides History & Admin Revenue
+    match /rides/{rideId} {
+      allow get: if isValidId(rideId) && (isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid));
+      allow list: if isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid);
+      allow create: if isValidId(rideId)
+        && isVerifiedUser()
+        && isValidRideRecord(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(rideId)
+        && isAdmin()
+        && isValidRideRecord(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(rideId) && isAdmin();
+    }
+  }
+}
