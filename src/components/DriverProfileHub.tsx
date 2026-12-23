@@ -667,7 +667,7 @@ export function DriverProfileHub({
                   Driver Support &amp; Helpline
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Arifwala 24/7 registration, payment &amp; courier helpdesk
+                  Arifwala PK 24/7 registration, payment &amp; courier helpdesk
                 </p>
               </div>
             </div>

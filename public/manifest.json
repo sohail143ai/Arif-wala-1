@@ -1,18 +1,59 @@
 {
-  "name": "Arifwala Transport & Ride",
-  "short_name": "Arifwala Ride",
-  "description": "Fair-fare ride hailing, intercity travel, and cargo transport booking in Arifwala",
+  "id": "/",
+  "name": "Arifwala PK",
+  "short_name": "Arifwala PK",
+  "description": "Arifwala PK — Poore Pakistan ke liye online ride hailing, motorway city-to-city safar aur cargo transport app. City Ride, Intercity aur Courier booking ek hi jagah.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#F4F6F8",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "portrait-primary",
+  "background_color": "#0F172A",
   "theme_color": "#0F172A",
-  "orientation": "portrait",
+  "lang": "en",
+  "dir": "ltr",
+  "categories": ["travel", "navigation", "transportation"],
   "icons": [
     {
-      "src": "/src/assets/images/arifwala_logo_v2_1797945887361.jpg",
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
       "sizes": "512x512",
-      "type": "image/jpeg",
-      "purpose": "any maskable"
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "City Ride",
+      "short_name": "City Ride",
+      "description": "Book a city ride with Arifwala PK",
+      "url": "/?section=ride",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "City to City",
+      "short_name": "Intercity",
+      "description": "Book intercity travel across Pakistan",
+      "url": "/?section=intercity",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Courier & Cargo",
+      "short_name": "Courier",
+      "description": "Send parcels and freight cargo",
+      "url": "/?section=freight",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

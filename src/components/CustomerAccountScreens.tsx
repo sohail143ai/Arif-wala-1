@@ -68,6 +68,7 @@ interface CustomerAccountScreensProps {
   onLogOut: () => void;
   onBack: () => void;
   onNotify: (msg: string) => void;
+  onOpenTafseel?: () => void;
 }
 
 const FAQS = [
@@ -106,6 +107,7 @@ export function CustomerAccountScreens({
   onLogOut,
   onBack,
   onNotify,
+  onOpenTafseel,
 }: CustomerAccountScreensProps) {
   const [tab, setTab] = useState<AccountScreenTab>(initialTab);
   const [firstName, setFirstName] = useState(profile.fullName.split(' ')[0] || '');
@@ -319,6 +321,25 @@ export function CustomerAccountScreens({
             <LogOut className="h-4 w-4" />
             Log out
           </button>
+
+          {/* App Name & Tafseel Badge */}
+          <div className="flex flex-col items-center justify-center pt-2 pb-1 text-center">
+            <span className="font-display text-xs font-extrabold text-slate-900 dark:text-white">
+              Arifwala PK
+            </span>
+            {onOpenTafseel && (
+              <button
+                type="button"
+                onClick={onOpenTafseel}
+                className="mt-1 text-xs font-bold text-emerald-600 underline hover:text-emerald-800 dark:text-emerald-400 cursor-pointer"
+              >
+                App Ki Puri Tafseel Dekhein
+              </button>
+            )}
+            <span className="mt-0.5 text-[10px] text-slate-400 dark:text-neutral-500">
+              Version 2.4.0 · All Pakistan Network
+            </span>
+          </div>
         </div>
       )}
 

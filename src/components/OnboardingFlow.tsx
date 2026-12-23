@@ -264,7 +264,7 @@ export function OnboardingFlow({
           <div className="flex flex-1 flex-col items-center justify-center text-center">
             <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-3xl bg-[#0F172A] shadow-xl ring-4 ring-[#A7F432]/30">
               <img
-                src="/src/assets/images/arifwala_logo_v2_1797945887361.jpg"
+                src="/public/assets/aistudio/Screenshot_2026-12-22-17-06-02-14_ae33c6f1cf6771e633bcb779de95c7e0_19cbf66b.jpg"
                 alt="Arifwala PK"
                 className="h-full w-full scale-110 object-cover"
               />
@@ -272,8 +272,8 @@ export function OnboardingFlow({
             <h1 className="mt-5 font-display text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
               Arifwala <span className="text-[#01411C] dark:text-[#A7F432]">PK</span>
             </h1>
-            <p className="mt-1.5 text-sm text-slate-500 dark:text-neutral-400">
-              {mode === 'driver' ? 'Driver App · Pure Pakistan' : 'Apna Kiraya Khud Tay Karein'}
+            <p className="mt-2 text-sm text-slate-500 dark:text-neutral-400">
+              {mode === 'driver' ? 'Driver Partner App · Pure Pakistan' : 'Apna Kiraya Khud Tay Karein'}
             </p>
             <button
               type="button"

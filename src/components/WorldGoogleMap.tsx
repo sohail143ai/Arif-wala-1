@@ -581,19 +581,7 @@ export function WorldGoogleMap({
             {locationStatusMessage}
           </span>
 
-          {locationStatus === 'gps_live' &&
-            userLocationInfo?.speedKmh != null &&
-            Number.isFinite(userLocationInfo.speedKmh) && (
-              <span className="rounded bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-blue-700 whitespace-nowrap shrink-0">
-                {Math.round(userLocationInfo.speedKmh)} km/h
-              </span>
-            )}
 
-          {gpsDistanceKm >= 0.01 && (
-            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-slate-700 whitespace-nowrap shrink-0">
-              {gpsDistanceKm.toFixed(2)} km
-            </span>
-          )}
 
           <div className="flex items-center gap-1">
             {liveTracking ? (
@@ -686,43 +674,9 @@ export function WorldGoogleMap({
               )}
           </div>
 
-          {userLocationInfo?.source === 'gps' && (
-            <span className="hidden font-mono text-[10px] tabular-nums text-slate-500 sm:inline">
-              {userLocationInfo.lat.toFixed(5)}, {userLocationInfo.lng.toFixed(5)}
-              {gpsFixCount > 0 ? ` · #${gpsFixCount}` : ''}
-            </span>
-          )}
+
         </div>
 
-        {!activeRide && (
-          <div className="pointer-events-auto flex items-center gap-1 rounded-xl border border-slate-200 bg-white/95 p-1 shadow-sm backdrop-blur-md">
-            <span className="hidden pl-2 pr-1 text-[11px] font-medium text-slate-500 xl:inline">
-              Tap map:
-            </span>
-            <button
-              type="button"
-              onClick={() => onSetSelectionTarget('pickup')}
-              className={`min-h-[34px] rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                selectionTarget === 'pickup'
-                  ? 'bg-[#A7F432] text-slate-900'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              Pickup
-            </button>
-            <button
-              type="button"
-              onClick={() => onSetSelectionTarget('drop')}
-              className={`min-h-[34px] rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                selectionTarget === 'drop'
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              Drop-off
-            </button>
-          </div>
-        )}
       </div>
       </div>
 

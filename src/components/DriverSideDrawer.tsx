@@ -9,6 +9,7 @@ import {
   FileCheck2,
   Globe2,
   Headphones,
+  Info,
   ListFilter,
   LocateFixed,
   MapPin,
@@ -55,6 +56,7 @@ interface DriverSideDrawerProps {
   onOpenPayment: (method: DriverPaymentMethod) => void;
   onOpenFreight: () => void;
   onSwitchToPassenger: () => void;
+  onOpenTafseel?: () => void;
   isOnline: boolean;
   onToggleOnline: () => void;
   driverProfile: DriverRegistrationData;
@@ -84,6 +86,7 @@ export function DriverSideDrawer({
   onOpenPayment,
   onOpenFreight,
   onSwitchToPassenger,
+  onOpenTafseel,
   isOnline,
   onToggleOnline,
   driverProfile,
@@ -708,6 +711,56 @@ export function DriverSideDrawer({
               </span>
               <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 dark:text-neutral-500" />
             </button>
+
+            {/* 10. App Ki Puri Tafseel */}
+            {onOpenTafseel && (
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenTafseel();
+                  onClose();
+                }}
+                className="flex min-h-[46px] w-full items-center justify-between gap-3 rounded-xl px-3 text-sm font-semibold text-emerald-800 transition-colors hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-neutral-900 cursor-pointer"
+              >
+                <span className="flex items-center gap-3 whitespace-nowrap">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400">
+                    <Info className="h-4 w-4" />
+                  </span>
+                  <span>App Ki Puri Tafseel</span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* App Name & Tafseel Badge */}
+        <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-2.5 dark:border-neutral-800 dark:bg-neutral-900/60">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#0F172A] shadow-xs">
+                <img
+                  src="/public/assets/aistudio/Screenshot_2026-12-22-17-06-02-14_ae33c6f1cf6771e633bcb779de95c7e0_19cbf66b.jpg"
+                  alt="Arifwala PK"
+                  className="h-full w-full scale-110 object-cover"
+                />
+              </span>
+              <span className="font-display text-xs font-extrabold text-slate-900 dark:text-white">
+                Arifwala PK
+              </span>
+            </div>
+            {onOpenTafseel && (
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenTafseel();
+                  onClose();
+                }}
+                className="rounded-lg bg-emerald-100 px-2 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 cursor-pointer"
+              >
+                Tafseel
+              </button>
+            )}
           </div>
         </div>
 

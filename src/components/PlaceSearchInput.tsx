@@ -175,38 +175,7 @@ export function PlaceSearchInput({
             <div className="px-2.5 py-3 text-xs text-slate-500">
               No places found for “{query}”. Try clicking directly on the map.
             </div>
-          ) : (
-            <div>
-              <div className="px-2.5 py-1 text-[10px] font-semibold text-slate-400">
-                Quick hubs · or type any city worldwide
-              </div>
-              <ul className="space-y-0.5">
-                {quickLocations.map((loc) => (
-                  <li key={loc.id}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSelect(loc);
-                        setIsOpen(false);
-                        setQuery('');
-                      }}
-                      className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors hover:bg-slate-100 cursor-pointer"
-                    >
-                      <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" />
-                      <div className="min-w-0">
-                        <div className="truncate font-semibold text-slate-900">
-                          {loc.name}
-                        </div>
-                        <div className="truncate text-[11px] text-slate-500">
-                          {loc.area}
-                        </div>
-                      </div>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+          ) : null}
         </div>
       )}
     </div>

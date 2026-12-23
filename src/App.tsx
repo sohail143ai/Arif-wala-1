@@ -100,6 +100,8 @@ import {
   NotificationPrefs,
 } from './components/CustomerAccountScreens';
 import { AdminLedgerPanel, DEFAULT_ADMIN_SETTINGS } from './components/AdminLedgerPanel';
+import { AppTafseelModal } from './components/AppTafseelModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { auth, testConnection } from './lib/firebase';
 import {
   fetchCloudAdminSettings,
@@ -271,24 +273,24 @@ export default function App() {
     return () => window.removeEventListener('hashchange', handleCheckAdminHash);
   }, []);
 
-  const [cityId, setCityId] = useState<CityId>('lahore');
-  const [activePresetId, setActivePresetId] = useState<string>('pakistan');
+  const [cityId, setCityId] = useState<CityId>('arifwala');
+  const [activePresetId, setActivePresetId] = useState<string>('arifwala');
   const city = CITIES[cityId];
 
-  // Pickup & drop locations (anywhere across Pakistan)
+  // Pickup & drop locations (defaults to Arifwala hubs)
   const [pickup, setPickup] = useState<CityLocation>({
-    id: 'pk_start_lhr',
-    name: 'Lahore',
-    area: 'Punjab, Pakistan',
-    lat: 31.5204,
-    lng: 74.3587,
+    id: 'arf_chowk',
+    name: 'Fawara Chowk',
+    area: 'Main Circular Rd, Arifwala',
+    lat: 30.2906,
+    lng: 73.0657,
   });
   const [drop, setDrop] = useState<CityLocation>({
-    id: 'pk_start_isb',
-    name: 'Islamabad',
-    area: 'Capital Territory, Pakistan',
-    lat: 33.6844,
-    lng: 73.0479,
+    id: 'arf_thq',
+    name: 'THQ Hospital',
+    area: 'Hospital Rd, Arifwala',
+    lat: 30.2845,
+    lng: 73.0695,
   });
   const [selectionTarget, setSelectionTarget] = useState<'pickup' | 'drop'>('drop');
 
@@ -436,6 +438,7 @@ export default function App() {
   const [customerDarkMode, setCustomerDarkMode] = useState(false);
   const [accountTabOpen, setAccountTabOpen] = useState<AccountScreenTab | null>(null);
   const [showOnboarding, setShowOnboarding] = useState<'customer' | 'driver' | null>(null);
+  const [showTafseelModal, setShowTafseelModal] = useState(false);
   const [appLanguage, setAppLanguage] = useState<AppLanguage>('ur');
   const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs>({
     rideUpdates: true,
@@ -2109,6 +2112,7 @@ export default function App() {
               onSelectSection={handleSelectSection}
               onOpenDrawer={() => setIsDrawerOpen(true)}
               onPrimaryAction={handlePrimaryHeaderAction}
+              onOpenTafseel={() => setShowTafseelModal(true)}
               hasActiveRide={Boolean(activeRide)}
               isDriverOnline={isDriverOnline}
             />
@@ -2145,6 +2149,7 @@ export default function App() {
                   setDriverSubView('home');
                   handleBackFromDriver();
                 }}
+                onOpenTafseel={() => setShowTafseelModal(true)}
                 isOnline={isDriverOnline}
                 onToggleOnline={() => setIsDriverOnline((v) => !v)}
                 driverProfile={driverProfile}
@@ -2199,6 +2204,7 @@ export default function App() {
                   setDriverPaymentOpen(null);
                   handleSelectSection('driver');
                 }}
+                onOpenTafseel={() => setShowTafseelModal(true)}
                 customerProfile={customerProfile}
                 walletBalance={walletBalance}
                 rideTier={rideTier}
@@ -2371,10 +2377,23 @@ export default function App() {
           }}
         />
 
-        <main className="flex flex-1 flex-col lg:grid lg:grid-cols-[440px_1fr] lg:overflow-hidden">
+        <AppTafseelModal
+          isOpen={showTafseelModal}
+          onClose={() => setShowTafseelModal(false)}
+          onStartRide={() => {
+            setShowTafseelModal(false);
+            handleSelectSection('ride');
+          }}
+          onSwitchDriver={() => {
+            setShowTafseelModal(false);
+            handleSelectSection('driver');
+          }}
+        />
+
+        <main className="flex flex-1 flex-col lg:grid lg:grid-cols-[1fr_380px] lg:overflow-hidden">
           <section
             aria-label="Interactive world map"
-            className="order-1 h-[44vh] min-h-[320px] w-full border-b border-slate-200 lg:order-2 lg:h-full lg:border-b-0 lg:border-l"
+            className="order-2 h-[34vh] min-h-[260px] w-full border-t border-slate-200 lg:order-1 lg:h-full lg:border-t-0 lg:border-r"
           >
             <WorldGoogleMap
               presets={WORLD_PRESETS}
@@ -2461,6 +2480,7 @@ export default function App() {
                 }}
                 onBack={() => setAccountTabOpen(null)}
                 onNotify={showNotice}
+                onOpenTafseel={() => setShowTafseelModal(true)}
               />
             ) : showCustomerSignUp ? (
               <CustomerSignUpPanel
@@ -3101,18 +3121,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    <label className="flex cursor-pointer items-center gap-2.5 text-xs text-slate-700">
-                      <input
-                        type="checkbox"
-                        checked={autoAccept}
-                        onChange={(e) => setAutoAccept(e.target.checked)}
-                        className="h-4 w-4 rounded accent-slate-900"
-                      />
-                      <span>
-                        Auto-accept nearest driver matching{' '}
-                        <strong className="font-mono">{formatINR(offeredFare)}</strong>
-                      </span>
-                    </label>
+
 
                     <input
                       type="text"
@@ -3138,6 +3147,7 @@ export default function App() {
         </main>
       </>
     )}
+    <OfflineIndicator />
   </div>
 </APIProvider>
   );

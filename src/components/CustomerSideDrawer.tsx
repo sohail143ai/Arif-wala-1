@@ -7,6 +7,7 @@ import {
   Compass,
   Flame,
   Headphones,
+  Info,
   MapPin,
   MessageSquareWarning,
   PhoneCall,
@@ -21,6 +22,7 @@ import {
 import { AppSection, CustomerProfile } from '../types/ride';
 import { formatINR } from '../utils/fare';
 import { AccountScreenTab } from './CustomerAccountScreens';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export type CustomerRideTier = 'economy' | 'comfort' | 'premium';
 
@@ -32,6 +34,7 @@ interface CustomerSideDrawerProps {
   onOpenWallet: () => void;
   onOpenCustomerSignUp: () => void;
   onSwitchToDriverMode: () => void;
+  onOpenTafseel: () => void;
   customerProfile: CustomerProfile;
   walletBalance: number;
   rideTier: CustomerRideTier;
@@ -52,6 +55,7 @@ export function CustomerSideDrawer({
   onOpenWallet,
   onOpenCustomerSignUp,
   onSwitchToDriverMode,
+  onOpenTafseel,
   customerProfile,
   walletBalance,
   rideTier,
@@ -116,6 +120,17 @@ export function CustomerSideDrawer({
       active: activeSection === 'freight',
       onClick: () => {
         onSelectSection('freight');
+        onClose();
+      },
+    },
+    {
+      id: 'tafseel',
+      label: 'App Ki Puri Tafseel',
+      meta: 'Guide & About',
+      Icon: Info,
+      active: false,
+      onClick: () => {
+        onOpenTafseel();
         onClose();
       },
     },
@@ -466,8 +481,37 @@ export function CustomerSideDrawer({
           </div>
         </nav>
 
+        {/* App Name & Tafseel Badge */}
+        <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#0F172A] shadow-xs">
+                <img
+                  src="/public/assets/aistudio/Screenshot_2026-12-22-17-06-02-14_ae33c6f1cf6771e633bcb779de95c7e0_19cbf66b.jpg"
+                  alt="Arifwala PK"
+                  className="h-full w-full scale-110 object-cover"
+                />
+              </span>
+              <span className="font-display text-xs font-extrabold text-slate-900">
+                Arifwala PK
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onOpenTafseel();
+                onClose();
+              }}
+              className="rounded-lg bg-emerald-100 px-2 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-200 cursor-pointer"
+            >
+              Tafseel
+            </button>
+          </div>
+        </div>
+
         {/* Bottom Pinned Driver Mode Switch */}
-        <div className="border-t border-slate-200 bg-white p-4">
+        <div className="border-t border-slate-200 bg-white p-4 space-y-2.5">
+          <PWAInstallButton />
           <button
             type="button"
             onClick={() => {

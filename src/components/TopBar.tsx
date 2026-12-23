@@ -1,11 +1,13 @@
-import { Menu } from 'lucide-react';
+import { Info, Menu } from 'lucide-react';
 import { AppSection } from '../types/ride';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopBarProps {
   activeSection: AppSection;
   onSelectSection: (section: AppSection) => void;
   onOpenDrawer: () => void;
   onPrimaryAction: () => void;
+  onOpenTafseel?: () => void;
   hasActiveRide: boolean;
   isDriverOnline: boolean;
 }
@@ -24,6 +26,7 @@ export function TopBar({
   onSelectSection,
   onOpenDrawer,
   onPrimaryAction,
+  onOpenTafseel,
   hasActiveRide,
   isDriverOnline,
 }: TopBarProps) {
@@ -31,7 +34,7 @@ export function TopBar({
 
   return (
     <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-3 backdrop-blur-md transition-colors dark:border-neutral-800 dark:bg-neutral-950/95 lg:h-16 lg:px-5">
-      {/* Zone 1: Side-drawer hamburger trigger + single-line brand wordmark */}
+      {/* Zone 1: Side-drawer hamburger trigger + single-line brand wordmark + App Tafseel */}
       <div className="flex items-center gap-2 shrink-0">
         <button
           type="button"
@@ -45,12 +48,12 @@ export function TopBar({
         <button
           type="button"
           onClick={() => onSelectSection('ride')}
-          className="flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-900"
+          className="flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-900"
         >
-          <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg bg-[#0F172A] shadow-sm">
+          <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl bg-[#0F172A] shadow-sm ring-1 ring-slate-200 dark:ring-neutral-800">
             <img
-              src="/src/assets/images/arifwala_logo_v2_1797945887361.jpg"
-              alt="Arifwala logo"
+              src="/public/assets/aistudio/Screenshot_2026-12-22-17-06-02-14_ae33c6f1cf6771e633bcb779de95c7e0_19cbf66b.jpg"
+              alt="Arifwala PK logo"
               className="h-full w-full scale-110 object-cover"
             />
           </span>
@@ -58,6 +61,18 @@ export function TopBar({
             Arifwala <span className="text-[#01411C] dark:text-[#A7F432]">PK</span>
           </span>
         </button>
+
+        {onOpenTafseel && (
+          <button
+            type="button"
+            onClick={onOpenTafseel}
+            className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-300 cursor-pointer"
+            title="App Ki Puri Tafseel (About & Features)"
+          >
+            <Info className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span>App Tafseel</span>
+          </button>
+        )}
       </div>
 
       {/* Zone 2: Centered Android-style Online/Offline toggle in Driver Mode, or quiet title */}
@@ -97,6 +112,7 @@ export function TopBar({
 
       {/* Zone 3: Single contextual action */}
       <div className="flex items-center gap-2 shrink-0">
+        <PWAInstallButton compact />
         {hasActiveRide ? (
           <button
             type="button"
