@@ -107,7 +107,7 @@ export function DriverSideDrawer({
   const [paymentsExpanded, setPaymentsExpanded] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
   const [notifsOn, setNotifsOn] = useState(true);
-  const [navApp, setNavApp] = useState<'gmaps' | 'waze'>('gmaps');
+  const [navApp, setNavApp] = useState<'osm' | 'osmand'>('osm');
   const [driverLang, setDriverLang] = useState<'en' | 'ur' | 'pa'>('ur');
 
   useEffect(() => {
@@ -649,9 +649,9 @@ export function DriverSideDrawer({
             <button
               type="button"
               onClick={() => {
-                const next = navApp === 'gmaps' ? 'waze' : 'gmaps';
+                const next = navApp === 'osm' ? 'osmand' : 'osm';
                 setNavApp(next);
-                onNotify(`Navigation app: ${next === 'gmaps' ? 'Google Maps' : 'Waze'}`);
+                onNotify(`Navigation map: ${next === 'osm' ? 'OpenStreetMap' : 'OsmAnd'}`);
               }}
               className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl px-3 text-sm font-medium text-slate-700 dark:text-neutral-200 dark:hover:bg-neutral-900 cursor-pointer"
             >
@@ -659,10 +659,10 @@ export function DriverSideDrawer({
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600 dark:bg-neutral-800 dark:text-neutral-300">
                   <Navigation className="h-4 w-4" />
                 </span>
-                <span>Navigation App</span>
+                <span>Navigation Map</span>
               </span>
               <span className="text-xs font-bold text-slate-600 dark:text-neutral-300">
-                {navApp === 'gmaps' ? 'Google Maps' : 'Waze'}
+                {navApp === 'osm' ? 'OpenStreetMap' : 'OsmAnd'}
               </span>
             </button>
 

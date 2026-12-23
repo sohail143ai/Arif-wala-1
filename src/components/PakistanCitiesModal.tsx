@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Globe2, Loader2, MapPin, Navigation, Search, X } from 'lucide-react';
-import { useMapsLibrary } from '@vis.gl/react-google-maps';
 import { CityLocation } from '../types/ride';
-import { useAutocompleteSuggestions } from '../hooks/useAutocompleteSuggestions';
+import {
+  OpenPlaceSuggestion,
+  useAutocompleteSuggestions,
+} from '../hooks/useAutocompleteSuggestions';
 import {
   PAKISTAN_LOCATIONS,
   PAKISTAN_PROVINCES,
@@ -31,10 +33,8 @@ export function PakistanCitiesModal({
   onSelectExactPlace,
   onViewAllPakistan,
 }: PakistanCitiesModalProps) {
-  const placesLib = useMapsLibrary('places');
   const [query, setQuery] = useState('');
   const [province, setProvince] = useState<'All' | PakistanProvince>('All');
-  const [fetchingPlaceId, setFetchingPlaceId] = useState<string | null>(null);
 
   const { suggestions, isLoading, resetSession } = useAutocompleteSuggestions(
     query,
@@ -65,55 +65,17 @@ export function PakistanCitiesModal({
 
   if (!open) return null;
 
-  const handleSelectPrediction = async (
-    suggestion: google.maps.places.AutocompleteSuggestion
-  ) => {
-    if (!placesLib || !suggestion.placePrediction) return;
-    const pid = suggestion.placePrediction.placeId || String(Date.now());
-    setFetchingPlaceId(pid);
-    try {
-      const place = suggestion.placePrediction.toPlace();
-      await place.fetchFields({
-        fields: ['displayName', 'formattedAddress', 'location'],
-      });
-      const loc = place.location;
-      if (loc) {
-        const lat = typeof loc.lat === 'function' ? loc.lat() : Number(loc.lat);
-        const lng = typeof loc.lng === 'function' ? loc.lng() : Number(loc.lng);
-        const name =
-          place.displayName ||
-          suggestion.placePrediction.mainText?.text ||
-          suggestion.placePrediction.text?.text ||
-          'Selected Place';
-        const area =
-          place.formattedAddress ||
-          suggestion.placePrediction.secondaryText?.text ||
-          'Pakistan';
-
-        onSelectExactPlace({
-          id: `pk_place_${pid}`,
-          name,
-          area,
-          lat,
-          lng,
-        });
-        resetSession();
-        setQuery('');
-        onClose();
-      }
-    } catch (err) {
-      const text = String(err ?? '');
-      if (
-        text.includes('RESOURCE_EXHAUSTED') ||
-        text.includes('OVER_QUERY_LIMIT') ||
-        text.includes('429')
-      ) {
-        window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-      }
-      console.error('Failed to resolve Pakistan place:', err);
-    } finally {
-      setFetchingPlaceId(null);
-    }
+  const handleSelectPrediction = (s: OpenPlaceSuggestion) => {
+    onSelectExactPlace({
+      id: s.id,
+      name: s.name,
+      area: s.area,
+      lat: s.lat,
+      lng: s.lng,
+    });
+    resetSession();
+    setQuery('');
+    onClose();
   };
 
   return (
@@ -153,7 +115,7 @@ export function PakistanCitiesModal({
           </button>
         </div>
 
-        {/* Search Input (Cities + Live Gaon/Mohalla/Gali via Google Places) */}
+        {/* Search Input (Cities + Live Gaon/Mohalla/Gali via OpenStreetMap) */}
         <div className="border-b border-slate-100 px-4 py-3 dark:border-neutral-800">
           <div className="relative flex items-center">
             <Search className="pointer-events-none absolute left-3 h-4 w-4 text-slate-400 dark:text-neutral-500" />
@@ -230,48 +192,35 @@ export function PakistanCitiesModal({
             </button>
           )}
 
-          {/* Live Google Maps Results for Villages, Gaon, Chaks, Mohallas & Streets */}
+          {/* Live OpenStreetMap Results for Villages, Gaon, Chaks, Mohallas & Streets */}
           {query.trim().length >= 2 && suggestions.length > 0 && (
             <div>
               <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-[#01411C] dark:text-[#A7F432]">
-                Exact Gaon / Mohalla / Gali / Town (Live Maps)
+                Exact Gaon / Mohalla / Gali / Town (OpenStreetMap)
               </div>
               <div className="space-y-1">
-                {suggestions.map((s, idx) => {
-                  const pred = s.placePrediction;
-                  if (!pred) return null;
-                  const pid = pred.placeId || String(idx);
-                  const mainText = pred.mainText?.text || pred.text?.text || 'Place';
-                  const secondary = pred.secondaryText?.text || 'Pakistan';
-                  const loadingThis = fetchingPlaceId === pid;
-                  return (
-                    <button
-                      key={pid}
-                      type="button"
-                      disabled={Boolean(fetchingPlaceId)}
-                      onClick={() => handleSelectPrediction(s)}
-                      className="flex min-h-[48px] w-full items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left transition-colors hover:border-[#01411C] hover:bg-emerald-50/40 disabled:opacity-60 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-[#A7F432] dark:hover:bg-neutral-800 cursor-pointer"
-                    >
-                      <span className="flex min-w-0 items-center gap-2.5">
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#A7F432]/30 text-[#01411C] dark:bg-[#A7F432]/20 dark:text-[#A7F432]">
-                          {loadingThis ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                          ) : (
-                            <MapPin className="h-4 w-4" />
-                          )}
+                {suggestions.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => handleSelectPrediction(s)}
+                    className="flex min-h-[48px] w-full items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left transition-colors hover:border-[#01411C] hover:bg-emerald-50/40 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-[#A7F432] dark:hover:bg-neutral-800 cursor-pointer"
+                  >
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#A7F432]/30 text-[#01411C] dark:bg-[#A7F432]/20 dark:text-[#A7F432]">
+                        <MapPin className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-xs font-bold text-slate-900 dark:text-white">
+                          {s.name}
                         </span>
-                        <span className="min-w-0">
-                          <span className="block truncate text-xs font-bold text-slate-900 dark:text-white">
-                            {mainText}
-                          </span>
-                          <span className="block truncate text-[11px] text-slate-500 dark:text-neutral-400">
-                            {secondary}
-                          </span>
+                        <span className="block truncate text-[11px] text-slate-500 dark:text-neutral-400">
+                          {s.area}
                         </span>
                       </span>
-                    </button>
-                  );
-                })}
+                    </span>
+                  </button>
+                ))}
               </div>
             </div>
           )}
@@ -290,7 +239,7 @@ export function PakistanCitiesModal({
             {filteredLocations.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
                 {query.trim().length >= 2
-                  ? 'Upar Live Maps results se apna gaon, mohalla ya gali select karein.'
+                  ? 'Upar OpenStreetMap results se apna gaon, mohalla ya gali select karein.'
                   : 'Is filter mein koi shahar nahi mila.'}
               </div>
             ) : (

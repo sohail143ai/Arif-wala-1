@@ -81,7 +81,7 @@ export function CustomerSideDrawer({
 
   const smsBody = encodeURIComponent(
     userCoords
-      ? `EMERGENCY! I need immediate help. Location: ${locationLabel || 'Pakistan'} (https://maps.google.com/?q=${userCoords.lat.toFixed(5)},${userCoords.lng.toFixed(5)})`
+      ? `EMERGENCY! I need immediate help. Location: ${locationLabel || 'Pakistan'} (https://www.openstreetmap.org/?mlat=${userCoords.lat.toFixed(5)}&mlon=${userCoords.lng.toFixed(5)}#map=16/${userCoords.lat.toFixed(5)}/${userCoords.lng.toFixed(5)})`
       : `EMERGENCY! I need immediate help. Location: ${locationLabel || 'Pakistan'}`
   );
 

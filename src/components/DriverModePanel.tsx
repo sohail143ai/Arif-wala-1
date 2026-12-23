@@ -318,10 +318,10 @@ export function DriverModePanel({
             : acceptedTrip.pickupName;
         const mapsUrl =
           targetLat != null && targetLng != null
-            ? `https://www.google.com/maps/dir/?api=1&destination=${targetLat},${targetLng}&travelmode=driving`
-            : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+            ? `https://www.openstreetmap.org/?mlat=${targetLat}&mlon=${targetLng}#map=16/${targetLat}/${targetLng}`
+            : `https://www.openstreetmap.org/search?query=${encodeURIComponent(
                 targetName
-              )}&travelmode=driving`;
+              )}`;
 
         return (
           <div className="rounded-2xl border-2 border-[#A7F432] bg-slate-950 p-4 text-white space-y-3.5 shadow-lg">

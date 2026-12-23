@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { APIProvider } from '@vis.gl/react-google-maps';
 import { User as FirebaseUser, onAuthStateChanged } from 'firebase/auth';
 import {
   ArrowLeft,
@@ -78,7 +77,7 @@ import {
   getBrowserGpsPosition,
 } from './utils/deviceLocation';
 import { TopBar } from './components/TopBar';
-import { WorldGoogleMap } from './components/WorldGoogleMap';
+import { WorldLeafletMap } from './components/WorldLeafletMap';
 import { PlaceSearchInput } from './components/PlaceSearchInput';
 import { DriverOfferCard } from './components/DriverOfferCard';
 import { ActiveRidePanel } from './components/ActiveRidePanel';
@@ -112,7 +111,6 @@ import {
 } from './lib/firestoreService';
 
 const STORAGE_KEY = 'biddrive_pk_live_v1';
-const MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? '';
 
 interface PersistedState {
   rideHistory: CompletedRide[];
@@ -221,9 +219,6 @@ const PAYMENT_OPTIONS: Array<{
 export default function App() {
   const initialPersisted = useMemo(() => loadPersisted(), []);
 
-  // Google Maps quota warning state (Case A Demo Key)
-  const [quotaExceeded, setQuotaExceeded] = useState(false);
-
   // Firebase Auth readiness state
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -249,12 +244,6 @@ export default function App() {
         // Admin settings doc may not exist yet before first Admin save
       });
   }, [authReady, firebaseUser]);
-
-  useEffect(() => {
-    const onQuota = () => setQuotaExceeded(true);
-    window.addEventListener('gmp-quota-exceeded', onQuota);
-    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
-  }, []);
 
   // Navigation & city state (defaults to Arifwala, Punjab, Pakistan)
   const [activeSection, setActiveSection] = useState<AppSection>('ride');
@@ -2056,26 +2045,8 @@ export default function App() {
   const cityVehicles = VEHICLE_OPTIONS.filter((v) => v.category === 'city');
 
   return (
-    <APIProvider apiKey={MAPS_API_KEY} language="en">
-      <div className="flex min-h-screen flex-col bg-[#F4F6F8] text-slate-900 transition-colors dark:bg-black dark:text-neutral-100 lg:h-screen lg:overflow-hidden">
-        {quotaExceeded && (
-          <div className="sticky top-0 z-50 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-center text-xs text-amber-900 shadow-sm md:text-sm">
-            <span>
-              Google Maps Platform quota reached. If you are the app owner, visit{' '}
-              <a
-                href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-semibold text-amber-950 underline hover:text-amber-800"
-              >
-                maps developer site
-              </a>{' '}
-              for instructions to update your account.
-            </span>
-          </div>
-        )}
-
-        {activeSection === 'admin' ? (
+    <div className="flex min-h-screen flex-col bg-[#F4F6F8] text-slate-900 transition-colors dark:bg-black dark:text-neutral-100 lg:h-screen lg:overflow-hidden">
+      {activeSection === 'admin' ? (
           <div className="flex-1 overflow-y-auto">
             <AdminLedgerPanel
               firebaseUser={firebaseUser}
@@ -2392,10 +2363,10 @@ export default function App() {
 
         <main className="flex flex-1 flex-col lg:grid lg:grid-cols-[1fr_380px] lg:overflow-hidden">
           <section
-            aria-label="Interactive world map"
+            aria-label="Interactive OpenStreetMap"
             className="order-2 h-[34vh] min-h-[260px] w-full border-t border-slate-200 lg:order-1 lg:h-full lg:border-t-0 lg:border-r"
           >
-            <WorldGoogleMap
+            <WorldLeafletMap
               presets={WORLD_PRESETS}
               activePresetId={activePresetId}
               onSelectPreset={handleSelectWorldPreset}
@@ -3149,6 +3120,5 @@ export default function App() {
     )}
     <OfflineIndicator />
   </div>
-</APIProvider>
   );
 }
