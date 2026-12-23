@@ -15,6 +15,7 @@ import {
   CompanyLedgerEntry,
   CompletedRide,
   CustomerProfile,
+  DriverDocumentKey,
   DriverRegistrationData,
 } from '../types/ride';
 import {
@@ -40,6 +41,7 @@ export interface CloudDriverRecord {
   registrationStatus: DriverRegistrationData['registrationStatus'];
   preferredPayment: 'easypaisa' | 'jazzcash' | 'cash' | 'bank';
   intercityCities: string[];
+  docs?: Partial<Record<DriverDocumentKey, string>>;
   updatedAtMs: number;
 }
 
@@ -53,6 +55,9 @@ export interface CloudCustomerRecord {
   hasPhoto: boolean;
   hasCnicFront: boolean;
   hasCnicBack: boolean;
+  photoDataUrl?: string;
+  cnicFrontDataUrl?: string;
+  cnicBackDataUrl?: string;
   status: CustomerProfile['status'];
   updatedAtMs: number;
 }
@@ -278,6 +283,7 @@ export async function fetchAllDriversForAdmin(): Promise<CloudDriverRecord[]> {
         registrationStatus: data.registrationStatus ?? 'draft',
         preferredPayment: data.preferredPayment ?? 'cash',
         intercityCities: Array.isArray(data.intercityCities) ? data.intercityCities : [],
+        docs: (data.documents as Partial<Record<DriverDocumentKey, string>>) || undefined,
         updatedAtMs: toMs(data.updatedAt),
       };
     });
@@ -317,6 +323,9 @@ export async function fetchAllCustomersForAdmin(): Promise<CloudCustomerRecord[]
         hasPhoto: Boolean(data.hasPhoto),
         hasCnicFront: Boolean(data.hasCnicFront),
         hasCnicBack: Boolean(data.hasCnicBack),
+        photoDataUrl: data.photoDataUrl ? String(data.photoDataUrl) : undefined,
+        cnicFrontDataUrl: data.cnicFrontDataUrl ? String(data.cnicFrontDataUrl) : undefined,
+        cnicBackDataUrl: data.cnicBackDataUrl ? String(data.cnicBackDataUrl) : undefined,
         status: data.status ?? 'pending_approval',
         updatedAtMs: toMs(data.updatedAt),
       };

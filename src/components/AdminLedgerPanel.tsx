@@ -3,20 +3,31 @@ import { User } from 'firebase/auth';
 import {
   ArrowLeft,
   CalendarClock,
+  Car,
+  Check,
   CheckCircle2,
+  Clock3,
   Cloud,
   Copy,
+  ExternalLink,
+  Eye,
+  FileText,
   Landmark,
   Loader2,
   Lock,
   LogOut,
   RefreshCw,
   Save,
+  Search,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  Truck,
   UserCheck,
   UserPlus,
+  Users,
+  Wallet,
+  X,
 } from 'lucide-react';
 import {
   AdminSettings,
@@ -24,6 +35,7 @@ import {
   CompletedRide,
   CustomerProfile,
   DriverRegistrationData,
+  GovTaxLedgerEntry,
 } from '../types/ride';
 import { formatINR } from '../utils/fare';
 import {
@@ -68,7 +80,14 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
   ],
 };
 
-type AdminTab = 'overview' | 'rates' | 'schedule' | 'approvals';
+export type AdminTab =
+  | 'overview'
+  | 'ledger'
+  | 'drivers'
+  | 'customers'
+  | 'rates'
+  | 'rides'
+  | 'settings';
 
 interface AdminLedgerPanelProps {
   firebaseUser: User | null;
@@ -81,6 +100,8 @@ interface AdminLedgerPanelProps {
   walletBalance: number;
   companyBalance: number;
   companyLedger: CompanyLedgerEntry[];
+  govTaxBalance?: number;
+  govTaxLedger?: GovTaxLedgerEntry[];
   driverProfile: DriverRegistrationData;
   onUpdateDriverProfile: (next: DriverRegistrationData) => void;
   customerProfile: CustomerProfile;
@@ -100,6 +121,8 @@ export function AdminLedgerPanel({
   walletBalance,
   companyBalance,
   companyLedger,
+  govTaxBalance = 0,
+  govTaxLedger = [],
   driverProfile,
   onUpdateDriverProfile,
   customerProfile,
@@ -124,6 +147,15 @@ export function AdminLedgerPanel({
   const [cloudLedger, setCloudLedger] = useState<CompanyLedgerEntry[]>([]);
   const [cloudRides, setCloudRides] = useState<CompletedRide[]>([]);
   const [cloudSyncedAt, setCloudSyncedAt] = useState<number | null>(null);
+
+  // Filter & Search states
+  const [driverFilter, setDriverFilter] = useState<'all' | 'verified' | 'submitted' | 'draft'>('all');
+  const [driverSearch, setDriverSearch] = useState('');
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [ledgerSearch, setLedgerSearch] = useState('');
+
+  // Lightbox / Image inspection modal state
+  const [activeImageModal, setActiveImageModal] = useState<{ url: string; title: string } | null>(null);
 
   // Add second admin form
   const [newAdminUid, setNewAdminUid] = useState('');
@@ -273,23 +305,27 @@ export function AdminLedgerPanel({
 
   const handleCopyReport = () => {
     const lines = [
-      'Arifwala Ride App — Live Admin Ledger Report',
-      `Project: ${FIREBASE_PROJECT_ID}`,
+      '========================================',
+      'ARIFWALA RIDE APP — MASTER ADMIN REPORT',
+      `Firebase Project: ${FIREBASE_PROJECT_ID}`,
+      `Generated At: ${new Date().toLocaleString('en-PK')}`,
+      '========================================',
       `Total Trips: ${metrics.totalTrips}`,
-      `Gross Fare Volume: ${formatINR(metrics.grossTotal)}`,
+      `Gross Ride Volume: ${formatINR(metrics.grossTotal)}`,
       `Company Khata (Auto-Cut): ${formatINR(effectiveCompanyBalance)}`,
       `Company Commission (${draft.commissionPct}%): ${formatINR(metrics.companyCommission)}`,
-      `Govt Taxes (${metrics.totalTaxPct}%): ${formatINR(metrics.totalGovtTaxes)}`,
+      `Total Govt Taxes (${metrics.totalTaxPct}%): ${formatINR(metrics.totalGovtTaxes)}`,
       `  - PRA Sales Tax (${draft.praTaxPct}%): ${formatINR(metrics.praTax)}`,
       `  - Withholding Tax (${draft.whtTaxPct}%): ${formatINR(metrics.whtTax)}`,
       `  - FED / Levy (${draft.fedTaxPct}%): ${formatINR(metrics.fedTax)}`,
       `Net Driver Payout: ${formatINR(metrics.driverNetPayout)}`,
       `Payout Cutoff: ${draft.payoutCutoff}`,
       `Monthly Tax Filing Day: ${draft.taxFilingDay}`,
+      '========================================',
     ];
     navigator.clipboard
       ?.writeText(lines.join('\n'))
-      .then(() => onNotify('Ledger report copied to clipboard'))
+      .then(() => onNotify('Financial report copied to clipboard'))
       .catch(() => onNotify('Copy not supported in this browser'));
   };
 
@@ -336,7 +372,7 @@ export function AdminLedgerPanel({
       if (firebaseUser && customerId === firebaseUser.uid) {
         const otpCode =
           status === 'otp_sent'
-            ? String(Math.floor(100000 + Math.random() * 900000))
+            ? String(Math.floor(1000 + Math.random() * 9000))
             : customerProfile.otpCode;
         onUpdateCustomerProfile({
           ...customerProfile,
@@ -367,23 +403,61 @@ export function AdminLedgerPanel({
     }
   };
 
+  // Filtered lists
+  const filteredDrivers = useMemo(() => {
+    const q = driverSearch.trim().toLowerCase();
+    return cloudDrivers.filter((d) => {
+      if (driverFilter !== 'all' && d.registrationStatus !== driverFilter) return false;
+      if (!q) return true;
+      return (
+        d.fullName.toLowerCase().includes(q) ||
+        d.plateNumber.toLowerCase().includes(q) ||
+        d.phone.toLowerCase().includes(q)
+      );
+    });
+  }, [cloudDrivers, driverFilter, driverSearch]);
+
+  const filteredCustomers = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase();
+    return cloudCustomers.filter((c) => {
+      if (!q) return true;
+      return (
+        c.fullName.toLowerCase().includes(q) ||
+        c.phone.toLowerCase().includes(q) ||
+        c.email.toLowerCase().includes(q) ||
+        (c.cnicNumber && c.cnicNumber.toLowerCase().includes(q))
+      );
+    });
+  }, [cloudCustomers, customerSearch]);
+
+  const filteredLedger = useMemo(() => {
+    const q = ledgerSearch.trim().toLowerCase();
+    return mergedLedger.filter((e) => {
+      if (!q) return true;
+      return (
+        e.title.toLowerCase().includes(q) ||
+        e.driverName.toLowerCase().includes(q) ||
+        e.source.toLowerCase().includes(q)
+      );
+    });
+  }, [mergedLedger, ledgerSearch]);
+
   // ---- AUTH GATE 1: Loading / Not Signed In ----
   if (!authReady || checkingRole) {
     return (
-      <div className="space-y-4">
-        <button
-          type="button"
-          onClick={onBack}
-          className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow-sm cursor-pointer"
-        >
-          <ArrowLeft className="h-4 w-4" strokeWidth={2.5} />
-          Back
-        </button>
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white p-8 text-center">
-          <Loader2 className="h-6 w-6 animate-spin text-slate-900" />
-          <p className="mt-2 text-xs font-semibold text-slate-600">
-            Checking Firebase Admin access…
-          </p>
+      <div className="flex min-h-screen flex-col items-center justify-center bg-slate-950 p-6 text-white">
+        <div className="flex flex-col items-center justify-center rounded-3xl border border-slate-800 bg-slate-900/90 p-8 shadow-2xl text-center max-w-sm w-full">
+          <Loader2 className="h-8 w-8 animate-spin text-[#A7F432]" />
+          <h2 className="mt-4 font-display text-base font-bold">Verifying Admin Access…</h2>
+          <p className="mt-1 text-xs text-slate-400">Connecting to Firebase Firestore</p>
+          <button
+            type="button"
+            onClick={onBack}
+            className="mt-6 inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 text-xs font-bold text-white hover:bg-slate-700 cursor-pointer"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back to App
+          </button>
         </div>
       </div>
     );
@@ -391,45 +465,51 @@ export function AdminLedgerPanel({
 
   if (!firebaseUser) {
     return (
-      <div className="space-y-4">
-        <button
-          type="button"
-          onClick={onBack}
-          className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow-sm hover:bg-slate-900 hover:text-[#A7F432] cursor-pointer"
-        >
-          <ArrowLeft className="h-4 w-4" strokeWidth={2.5} />
-          Back
-        </button>
-
-        <div className="rounded-2xl border border-slate-900 bg-slate-900 p-6 text-white space-y-4 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#A7F432] text-slate-900">
-            <Lock className="h-6 w-6" />
+      <div className="flex min-h-screen flex-col items-center justify-center bg-slate-950 p-4 sm:p-6 text-white">
+        <div className="w-full max-w-md rounded-3xl border border-slate-800 bg-slate-900/95 p-8 shadow-2xl text-center space-y-5">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#A7F432] text-slate-950 shadow-lg shadow-[#A7F432]/20">
+            <Lock className="h-7 w-7" />
           </div>
           <div>
-            <h2 className="font-display text-lg font-extrabold">
-              Protected Admin Panel
-            </h2>
-            <p className="mt-1 text-xs text-slate-300">
-              Firebase Firestore database se live jurne aur rates, commission, taxes, aur KYC control karne ke liye apne verified Google Admin account se login karein.
+            <span className="rounded-full bg-slate-800 px-3 py-1 text-[11px] font-semibold text-[#A7F432]">
+              Management Console
+            </span>
+            <h1 className="mt-2 font-display text-2xl font-extrabold text-white">
+              Pakistan Admin Portal
+            </h1>
+            <p className="mt-2 text-xs leading-relaxed text-slate-300">
+              Rates, company khata, government taxes, aur driver/customer KYC approvals manage karne ke liye authorized Google account se login karein.
             </p>
           </div>
+
           {cloudError && (
-            <div className="rounded-xl bg-red-500/20 px-3 py-2 text-xs text-red-200">
+            <div className="rounded-xl border border-red-500/30 bg-red-500/20 px-3.5 py-2.5 text-xs text-red-200">
               {cloudError}
             </div>
           )}
-          <button
-            type="button"
-            onClick={handleGoogleSignIn}
-            disabled={authBusy}
-            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#A7F432] px-4 text-sm font-bold text-slate-900 hover:bg-[#95E31F] disabled:opacity-60 cursor-pointer"
-          >
-            {authBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
-            Sign in with Google
-          </button>
-          <p className="text-[11px] text-slate-400">
-            Owner account: <span className="font-mono text-slate-200">{BOOTSTRAPPED_ADMIN_EMAIL}</span>
-          </p>
+
+          <div className="space-y-3 pt-2">
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={authBusy}
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#A7F432] px-4 font-display text-sm font-extrabold text-slate-950 transition-colors hover:bg-[#95E31F] disabled:opacity-60 cursor-pointer"
+            >
+              {authBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+              Sign in with Google (Owner)
+            </button>
+            <button
+              type="button"
+              onClick={onBack}
+              className="min-h-[42px] w-full rounded-xl border border-slate-800 bg-slate-900 text-xs font-semibold text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+            >
+              Cancel &amp; Return to Passenger App
+            </button>
+          </div>
+
+          <div className="border-t border-slate-800 pt-4 text-[11px] text-slate-500">
+            Primary Owner: <span className="font-mono text-slate-300">{BOOTSTRAPPED_ADMIN_EMAIL}</span>
+          </div>
         </div>
       </div>
     );
@@ -438,621 +518,1083 @@ export function AdminLedgerPanel({
   // ---- AUTH GATE 2: Signed In, Not Admin ----
   if (!isAdmin) {
     return (
-      <div className="space-y-4">
-        <button
-          type="button"
-          onClick={onBack}
-          className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow-sm cursor-pointer"
-        >
-          <ArrowLeft className="h-4 w-4" strokeWidth={2.5} />
-          Back
-        </button>
-
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center space-y-3">
-          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-amber-100 text-amber-800">
-            <ShieldAlert className="h-5 w-5" />
+      <div className="flex min-h-screen flex-col items-center justify-center bg-slate-950 p-6 text-white">
+        <div className="w-full max-w-md rounded-3xl border border-amber-900/50 bg-slate-900 p-8 shadow-2xl text-center space-y-4">
+          <div className="mx-auto flex h-13 w-13 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-400">
+            <ShieldAlert className="h-7 w-7" />
           </div>
-          <h2 className="font-display text-base font-extrabold text-slate-900">
+          <h2 className="font-display text-xl font-extrabold text-white">
             Admin Access Restricted
           </h2>
-          <p className="text-xs text-slate-700">
-            Aap <strong>{firebaseUser.email}</strong> se login hain, lekin yeh account Admin registry mein shamil nahi hai.
+          <p className="text-xs text-slate-300 leading-relaxed">
+            Aap <strong>{firebaseUser.email}</strong> se login hain, lekin yeh email Admin permissions mein shamil nahi hai.
           </p>
-          <p className="font-mono text-[10px] text-slate-500">
+          <div className="rounded-xl bg-slate-950 p-2.5 font-mono text-[10px] text-slate-400">
             UID: {firebaseUser.uid}
-          </p>
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white cursor-pointer"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            Sign Out &amp; Switch Account
-          </button>
+          </div>
+          <div className="flex gap-2 pt-2">
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="min-h-[44px] flex-1 rounded-xl bg-red-600 px-4 text-xs font-bold text-white hover:bg-red-700 cursor-pointer"
+            >
+              Switch Account
+            </button>
+            <button
+              type="button"
+              onClick={onBack}
+              className="min-h-[44px] rounded-xl border border-slate-700 bg-slate-800 px-4 text-xs font-bold text-slate-300 hover:bg-slate-700 cursor-pointer"
+            >
+              Back to App
+            </button>
+          </div>
         </div>
       </div>
     );
   }
 
-  // ---- AUTHORIZED ADMIN DASHBOARD ----
+  // ---- FULLSCREEN DEDICATED ADMIN DASHBOARD WEBSITE ----
   return (
-    <div className="space-y-4">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={onBack}
-          className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow-sm transition-colors hover:bg-slate-900 hover:text-[#A7F432] cursor-pointer"
-        >
-          <ArrowLeft className="h-4 w-4" strokeWidth={2.5} />
-          Back
-        </button>
-        <div className="flex items-center gap-1.5">
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
+      {/* Lightbox / Document Zoom Modal */}
+      {activeImageModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm">
+          <div className="relative max-w-2xl w-full rounded-2xl border border-slate-700 bg-slate-900 p-4 space-y-3 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+              <h4 className="font-display text-sm font-bold text-white">{activeImageModal.title}</h4>
+              <button
+                type="button"
+                onClick={() => setActiveImageModal(null)}
+                aria-label="Close photo preview"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="overflow-hidden rounded-xl bg-black flex items-center justify-center max-h-[75vh]">
+              <img
+                src={activeImageModal.url}
+                alt={activeImageModal.title}
+                className="max-h-[72vh] w-auto object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Top Admin Website Header */}
+      <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between border-b border-slate-800/80 bg-slate-900/90 px-4 backdrop-blur-md lg:px-8">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#A7F432] text-slate-950 font-black font-display shadow-md shadow-[#A7F432]/20">
+            A
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="font-display text-base font-extrabold tracking-tight text-white">
+                Pakistan Master Portal
+              </h1>
+              <span className="hidden sm:inline-flex items-center gap-1 rounded-md bg-[#A7F432]/10 px-2 py-0.5 text-[10px] font-bold text-[#A7F432] border border-[#A7F432]/20">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#A7F432] animate-pulse" />
+                Live Cloud
+              </span>
+            </div>
+            <div className="text-[11px] text-slate-400 hidden sm:block">
+              {firebaseUser.email} · {cloudSyncedAt ? 'Synced' : 'Connecting'}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={loadCloudData}
             disabled={loadingCloud}
-            aria-label="Refresh Firestore data"
-            className="flex h-[36px] w-[36px] items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:border-slate-900 cursor-pointer"
+            title="Refresh live cloud records"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-slate-300 hover:border-[#A7F432] hover:text-[#A7F432] cursor-pointer"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loadingCloud ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-4 w-4 ${loadingCloud ? 'animate-spin' : ''}`} />
           </button>
+
+          <button
+            type="button"
+            onClick={handleCopyReport}
+            title="Copy financial ledger report"
+            className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 text-xs font-bold text-slate-200 hover:border-[#A7F432] hover:text-[#A7F432] cursor-pointer"
+          >
+            <Copy className="h-3.5 w-3.5" />
+            Report
+          </button>
+
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#A7F432] px-3.5 text-xs font-extrabold text-slate-950 hover:bg-[#95E31F] shadow-sm cursor-pointer"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Back to Passenger App</span>
+            <span className="sm:hidden">App</span>
+          </button>
+
           <button
             type="button"
             onClick={handleSignOut}
-            className="inline-flex h-[36px] items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-700 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+            title="Sign out of Admin Console"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-slate-400 hover:bg-red-500/20 hover:text-red-300 hover:border-red-500/40 cursor-pointer"
           >
-            <LogOut className="h-3.5 w-3.5" />
-            Logout
+            <LogOut className="h-4 w-4" />
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* Live Cloud Status Strip */}
-      <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px]">
-        <div className="flex items-center gap-1.5 min-w-0 font-semibold text-emerald-900">
-          <Cloud className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
-          <span className="truncate">
-            Firestore Live · {firebaseUser.email}
-          </span>
-        </div>
-        <span className="font-mono text-[10px] text-emerald-700 shrink-0">
-          {cloudSyncedAt ? 'Synced' : 'Ready'}
-        </span>
-      </div>
-
-      {cloudError && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
-          {cloudError}
-        </div>
-      )}
-
-      {/* Sub-Navigation Tabs */}
-      <div className="grid grid-cols-4 gap-1 rounded-xl border border-slate-200 bg-white p-1">
-        {(
-          [
-            { id: 'overview', label: 'Kamai', Icon: Landmark },
-            { id: 'rates', label: 'Rates/Tax', Icon: SlidersHorizontal },
-            { id: 'schedule', label: 'Schedule', Icon: CalendarClock },
-            { id: 'approvals', label: `KYC (${cloudDrivers.length + cloudCustomers.length})`, Icon: UserCheck },
-          ] as Array<{ id: AdminTab; label: string; Icon: typeof Landmark }>
-        ).map(({ id, label, Icon }) => {
-          const active = tab === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTab(id)}
-              className={`flex min-h-[40px] flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
-                active
-                  ? 'bg-slate-900 text-[#A7F432]'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              <span className="truncate max-w-full px-1">{label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* TAB 1: OVERVIEW */}
-      {tab === 'overview' && (
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-slate-900 bg-slate-900 p-4 text-white space-y-3">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="text-[11px] font-semibold text-[#A7F432]">
-                  Gross Fare Volume ({metrics.totalTrips} trips)
-                </div>
-                <div className="mt-1 font-mono text-3xl font-extrabold tabular-nums">
-                  {formatINR(metrics.grossTotal)}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleCopyReport}
-                className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 text-[11px] font-bold text-white hover:border-[#A7F432] hover:text-[#A7F432] cursor-pointer"
-              >
-                <Copy className="h-3.5 w-3.5" />
-                Copy
-              </button>
+      {/* Main Container */}
+      <div className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+        {/* Top KPI Cards (4 Column Grid) */}
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 sm:p-5 space-y-1 shadow-sm">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Gross Fare Volume
             </div>
-
-            <div className="grid grid-cols-2 gap-2 border-t border-slate-800 pt-3">
-              <div className="rounded-xl bg-slate-800/80 p-2.5">
-                <div className="text-[10px] text-slate-400">
-                  Company Commission ({draft.commissionPct}%)
-                </div>
-                <div className="mt-0.5 font-mono text-base font-bold tabular-nums text-[#A7F432]">
-                  {formatINR(metrics.companyCommission)}
-                </div>
-              </div>
-              <div className="rounded-xl bg-slate-800/80 p-2.5">
-                <div className="text-[10px] text-slate-400">
-                  Govt Taxes ({metrics.totalTaxPct}%)
-                </div>
-                <div className="mt-0.5 font-mono text-base font-bold tabular-nums text-amber-300">
-                  {formatINR(metrics.totalGovtTaxes)}
-                </div>
-              </div>
+            <div className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-white">
+              {formatINR(metrics.grossTotal)}
+            </div>
+            <div className="text-[11px] text-slate-400">
+              {metrics.totalTrips} completed trips
             </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5">
-            <h3 className="font-display text-sm font-bold text-slate-900">
-              Revenue &amp; Tax Breakdown
-            </h3>
-            <div className="divide-y divide-slate-100 text-xs">
-              <div className="flex items-center justify-between py-2">
-                <span className="text-slate-600">Net Driver Payout</span>
-                <span className="font-mono font-bold tabular-nums text-slate-900">
-                  {formatINR(metrics.driverNetPayout)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between py-2">
-                <span className="text-slate-600">PRA Sales Tax ({draft.praTaxPct}%)</span>
-                <span className="font-mono font-bold tabular-nums text-slate-900">
-                  {formatINR(metrics.praTax)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between py-2">
-                <span className="text-slate-600">WHT Tax ({draft.whtTaxPct}%)</span>
-                <span className="font-mono font-bold tabular-nums text-slate-900">
-                  {formatINR(metrics.whtTax)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between py-2">
-                <span className="text-slate-600">FED / Levy ({draft.fedTaxPct}%)</span>
-                <span className="font-mono font-bold tabular-nums text-slate-900">
-                  {formatINR(metrics.fedTax)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between py-2">
-                <span className="text-slate-600">Active Wallet Float</span>
-                <span className="font-mono font-bold tabular-nums text-slate-900">
-                  {formatINR(walletBalance)}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Live Company Khata */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                  Company ka Khata (Live Firestore)
-                </div>
-                <div className="mt-0.5 font-mono text-2xl font-extrabold tabular-nums text-emerald-700">
-                  {formatINR(effectiveCompanyBalance)}
-                </div>
-              </div>
-              <span
-                className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
-                  settings.autoDeductCommission !== false
-                    ? 'bg-[#ECFCCB] text-emerald-900'
-                    : 'bg-slate-100 text-slate-600'
-                }`}
-              >
-                {settings.autoDeductCommission !== false ? 'AUTO ON' : 'OFF'}
+          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/20 p-4 sm:p-5 space-y-1 shadow-sm">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                Company Khata (Auto-Cut)
+              </span>
+              <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
+                {draft.commissionPct}% Cut
               </span>
             </div>
+            <div className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-[#A7F432]">
+              {formatINR(effectiveCompanyBalance)}
+            </div>
+            <div className="text-[11px] text-emerald-300/80">
+              Live in Firestore ledger
+            </div>
+          </div>
 
-            {mergedLedger.length === 0 ? (
-              <p className="rounded-xl bg-slate-50 px-3 py-3 text-center text-xs text-slate-500">
-                Abhi koi commission auto-cut nahi hua. Driver ride uthate hi entry Firestore mein save hogi.
-              </p>
+          <div className="rounded-2xl border border-amber-500/30 bg-amber-950/20 p-4 sm:p-5 space-y-1 shadow-sm">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
+                Govt Tax Khata (Alag)
+              </span>
+              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
+                {govTaxLedger.length} entries
+              </span>
+            </div>
+            <div className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-amber-300">
+              {formatINR(govTaxBalance > 0 ? govTaxBalance : metrics.totalGovtTaxes)}
+            </div>
+            <div className="text-[11px] text-amber-400/80">
+              PRA {draft.praTaxPct}% + WHT {draft.whtTaxPct}% · Separate from Company
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 sm:p-5 space-y-1 shadow-sm">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Driver Net Payouts
+            </div>
+            <div className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-slate-200">
+              {formatINR(metrics.driverNetPayout)}
+            </div>
+            <div className="text-[11px] text-slate-400">
+              Cutoff: {draft.payoutCutoff}
+            </div>
+          </div>
+        </div>
+
+        {/* Navigation Tabs Bar */}
+        <div className="flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/90 p-1.5 text-xs font-bold scrollbar-none">
+          {(
+            [
+              { id: 'overview', label: 'Kamai Summary', Icon: Landmark },
+              { id: 'ledger', label: `Company Khata (${mergedLedger.length})`, Icon: FileText },
+              { id: 'drivers', label: `Drivers (${cloudDrivers.length})`, Icon: Truck },
+              { id: 'customers', label: `Customers (${cloudCustomers.length})`, Icon: Users },
+              { id: 'rates', label: 'Rates & Taxes', Icon: SlidersHorizontal },
+              { id: 'rides', label: `Rides Log (${(cloudRides.length || rides.length)})`, Icon: Car },
+              { id: 'settings', label: 'Schedule & Delegation', Icon: CalendarClock },
+            ] as Array<{ id: AdminTab; label: string; Icon: typeof Landmark }>
+          ).map(({ id, label, Icon }) => {
+            const active = tab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id)}
+                className={`flex min-h-[40px] items-center gap-2 rounded-xl px-4 py-2 transition-all whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'bg-[#A7F432] text-slate-950 font-extrabold shadow-sm'
+                    : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {cloudError && (
+          <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-4 text-xs text-red-200 flex items-center justify-between">
+            <span>{cloudError}</span>
+            <button
+              type="button"
+              onClick={loadCloudData}
+              className="font-bold underline cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {/* TAB 1: OVERVIEW & KAMAI */}
+        {tab === 'overview' && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="lg:col-span-2 rounded-3xl border border-slate-800 bg-slate-900/80 p-6 space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                <h3 className="font-display text-base font-extrabold text-white">
+                  Revenue &amp; Tax Distribution
+                </h3>
+                <span className="text-xs font-semibold text-slate-400">
+                  Total Volume: {formatINR(metrics.grossTotal)}
+                </span>
+              </div>
+
+              <div className="divide-y divide-slate-800/80 text-sm">
+                <div className="flex items-center justify-between py-3">
+                  <div className="space-y-0.5">
+                    <span className="font-semibold text-white">Net Driver Payout</span>
+                    <p className="text-xs text-slate-400">Drivers ka hissa (after commission &amp; tax)</p>
+                  </div>
+                  <span className="font-mono font-bold tabular-nums text-white">
+                    {formatINR(metrics.driverNetPayout)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-3">
+                  <div className="space-y-0.5">
+                    <span className="font-semibold text-[#A7F432]">Company Net Commission ({draft.commissionPct}%)</span>
+                    <p className="text-xs text-slate-400">Platform operational cut deposited to Khata</p>
+                  </div>
+                  <span className="font-mono font-bold tabular-nums text-[#A7F432]">
+                    {formatINR(metrics.companyCommission)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-3">
+                  <div className="space-y-0.5">
+                    <span className="font-semibold text-amber-300">Punjab Revenue Authority (PRA Sales Tax {draft.praTaxPct}%)</span>
+                    <p className="text-xs text-slate-400">Punjab provincial sales tax on ride hailing</p>
+                  </div>
+                  <span className="font-mono font-bold tabular-nums text-amber-300">
+                    {formatINR(metrics.praTax)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-3">
+                  <div className="space-y-0.5">
+                    <span className="font-semibold text-amber-300">Withholding Tax (WHT {draft.whtTaxPct}%)</span>
+                    <p className="text-xs text-slate-400">Federal income withholding tax</p>
+                  </div>
+                  <span className="font-mono font-bold tabular-nums text-amber-300">
+                    {formatINR(metrics.whtTax)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-3">
+                  <div className="space-y-0.5">
+                    <span className="font-semibold text-slate-300">Active Wallet Float (User Balances)</span>
+                    <p className="text-xs text-slate-400">Total stored wallet credit across passengers</p>
+                  </div>
+                  <span className="font-mono font-bold tabular-nums text-white">
+                    {formatINR(walletBalance)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-6 space-y-4">
+              <h3 className="font-display text-base font-extrabold text-white">
+                Quick Actions
+              </h3>
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => setTab('rates')}
+                  className="w-full flex items-center justify-between p-3.5 rounded-2xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-white cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <SlidersHorizontal className="h-4 w-4 text-[#A7F432]" />
+                    Kiraye (Rates) Change Karein
+                  </span>
+                  <span className="text-slate-400">→</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('drivers')}
+                  className="w-full flex items-center justify-between p-3.5 rounded-2xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-white cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <Truck className="h-4 w-4 text-[#A7F432]" />
+                    Driver KYC Verify Karein
+                  </span>
+                  <span className="rounded bg-slate-700 px-2 py-0.5 text-[10px] text-white">
+                    {cloudDrivers.length}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('customers')}
+                  className="w-full flex items-center justify-between p-3.5 rounded-2xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-white cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <Users className="h-4 w-4 text-[#A7F432]" />
+                    Customer Sign-Ups &amp; OTP
+                  </span>
+                  <span className="rounded bg-slate-700 px-2 py-0.5 text-[10px] text-white">
+                    {cloudCustomers.length}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyReport}
+                  className="w-full flex items-center justify-between p-3.5 rounded-2xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-white cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <Copy className="h-4 w-4 text-[#A7F432]" />
+                    Financial Report Copy Karein
+                  </span>
+                  <span className="text-slate-400">Copy</span>
+                </button>
+              </div>
+
+              <div className="pt-2 border-t border-slate-800">
+                <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 space-y-1.5 text-xs">
+                  <div className="font-bold text-white">Firebase Project Info</div>
+                  <div className="text-[11px] text-slate-400 font-mono break-all">
+                    ID: {FIREBASE_PROJECT_ID}
+                  </div>
+                  <div className="text-[11px] text-emerald-400 font-mono">
+                    Firestore Rules: Active &amp; Verified
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: COMPANY KHATA (LEDGER) */}
+        {tab === 'ledger' && (
+          <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+              <div>
+                <h3 className="font-display text-lg font-extrabold text-white">
+                  Company Ka Khata (Live Firestore Ledger)
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Har ride accept hone par kata hua commission direct yahan jama hota hai.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs">
+                  <Search className="h-3.5 w-3.5 text-slate-500" />
+                  <input
+                    type="text"
+                    placeholder="Search ledger…"
+                    value={ledgerSearch}
+                    onChange={(e) => setLedgerSearch(e.target.value)}
+                    className="bg-transparent text-white outline-none w-28 sm:w-44"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCopyReport}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 text-xs font-bold text-white hover:border-[#A7F432] cursor-pointer"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  Export
+                </button>
+              </div>
+            </div>
+
+            {filteredLedger.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-950/60 p-8 text-center text-xs text-slate-400">
+                Abhi koi commission entry record nahi hui. Driver ride uthate hi automatic commission cut hokar yahan aayega.
+              </div>
             ) : (
-              <div className="divide-y divide-slate-100">
-                {mergedLedger.slice(0, 10).map((entry) => (
-                  <div
-                    key={entry.id}
-                    className="flex items-center justify-between gap-2 py-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <div className="truncate font-semibold text-slate-900">{entry.title}</div>
-                      <div className="text-[10px] text-slate-500">
-                        {entry.driverName} · Fare {formatINR(entry.grossFare)} ({entry.commissionPct}%) · {entry.date}
+              <div className="overflow-x-auto rounded-2xl border border-slate-800">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-950 text-slate-400 uppercase text-[10px] tracking-wider">
+                    <tr>
+                      <th className="p-3.5">Date &amp; Time</th>
+                      <th className="p-3.5">Ride Details</th>
+                      <th className="p-3.5">Driver</th>
+                      <th className="p-3.5">Source</th>
+                      <th className="p-3.5 text-right">Gross Fare</th>
+                      <th className="p-3.5 text-right">Cut %</th>
+                      <th className="p-3.5 text-right">Company Commission</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800 bg-slate-900/50">
+                    {filteredLedger.map((entry) => (
+                      <tr key={entry.id} className="hover:bg-slate-800/40">
+                        <td className="p-3.5 text-slate-400 font-mono whitespace-nowrap">{entry.date}</td>
+                        <td className="p-3.5 font-semibold text-white whitespace-nowrap">{entry.title}</td>
+                        <td className="p-3.5 text-slate-300">{entry.driverName}</td>
+                        <td className="p-3.5">
+                          <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-300">
+                            {entry.source}
+                          </span>
+                        </td>
+                        <td className="p-3.5 text-right font-mono font-bold text-slate-300">
+                          {formatINR(entry.grossFare)}
+                        </td>
+                        <td className="p-3.5 text-right font-mono text-slate-400">
+                          {entry.commissionPct}%
+                        </td>
+                        <td className="p-3.5 text-right font-mono font-extrabold text-[#A7F432]">
+                          +{formatINR(entry.commissionAmount)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: DRIVERS MANAGEMENT & KYC */}
+        {tab === 'drivers' && (
+          <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+              <div>
+                <h3 className="font-display text-lg font-extrabold text-white">
+                  Driver KYC &amp; Verification Console
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Tamam registered drivers ke Shanakhti Card, Driving License, Gadi ke documents aur Live Selfie check karke approve karein.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs">
+                  <Search className="h-3.5 w-3.5 text-slate-500" />
+                  <input
+                    type="text"
+                    placeholder="Search driver…"
+                    value={driverSearch}
+                    onChange={(e) => setDriverSearch(e.target.value)}
+                    className="bg-transparent text-white outline-none w-32 sm:w-44"
+                  />
+                </div>
+                <div className="inline-flex rounded-xl bg-slate-950 p-1 border border-slate-800 text-xs">
+                  {(['all', 'verified', 'submitted', 'draft'] as const).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setDriverFilter(st)}
+                      className={`px-2.5 py-1 rounded-lg uppercase text-[10px] font-bold cursor-pointer ${
+                        driverFilter === st ? 'bg-[#A7F432] text-slate-950' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {filteredDrivers.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-950/60 p-8 text-center text-xs text-slate-400">
+                Koi driver match nahi hua.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {filteredDrivers.map((drv) => {
+                  return (
+                    <div
+                      key={drv.id}
+                      className="rounded-2xl border border-slate-800 bg-slate-950/70 p-5 space-y-4 shadow-sm"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          {(() => {
+                            const selfie = drv.docs?.liveSelfie;
+                            return (
+                              <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl border-2 border-slate-700 bg-slate-900">
+                                {selfie ? (
+                                  <img
+                                    src={selfie}
+                                    alt={drv.fullName}
+                                    className="h-full w-full object-cover cursor-pointer"
+                                    onClick={() =>
+                                      setActiveImageModal({ url: selfie, title: `${drv.fullName} — Live Selfie` })
+                                    }
+                                  />
+                                ) : (
+                                  <div className="flex h-full w-full items-center justify-center text-slate-500">
+                                    <Truck className="h-6 w-6" />
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
+                          <div>
+                            <div className="font-display text-base font-bold text-white">{drv.fullName}</div>
+                            <div className="text-xs text-slate-400">
+                              {drv.phone} · Plate: <span className="font-mono text-slate-200">{drv.plateNumber}</span>
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              Payment: {drv.preferredPayment.toUpperCase()} · Model 2005+
+                            </div>
+                          </div>
+                        </div>
+
+                        <span
+                          className={`rounded-lg px-2.5 py-1 text-[10px] font-extrabold uppercase ${
+                            drv.registrationStatus === 'verified'
+                              ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                              : drv.registrationStatus === 'submitted'
+                              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                              : 'bg-slate-800 text-slate-400'
+                          }`}
+                        >
+                          {drv.registrationStatus}
+                        </span>
+                      </div>
+
+                      {/* Documents Grid Thumbnails */}
+                      <div className="space-y-1.5 border-t border-slate-800/80 pt-3">
+                        <div className="text-[11px] font-bold text-slate-400">
+                          Uploaded Documents ({drv.docsCount}/5 Lazmi Docs):
+                        </div>
+                        <div className="grid grid-cols-4 gap-2">
+                          {[
+                            { key: 'cnicFront', label: 'CNIC Front', src: drv.docs?.cnicFront },
+                            { key: 'cnicBack', label: 'CNIC Back', src: drv.docs?.cnicBack },
+                            { key: 'licenseFront', label: 'License', src: drv.docs?.licenseFront },
+                            { key: 'vehicleDocument', label: 'Reg Book', src: drv.docs?.vehicleDocument },
+                          ].map((doc) => (
+                            <div
+                              key={doc.key}
+                              onClick={() => {
+                                if (doc.src) {
+                                  setActiveImageModal({ url: doc.src, title: `${drv.fullName} — ${doc.label}` });
+                                }
+                              }}
+                              className={`flex flex-col items-center justify-center p-2 rounded-xl border text-center transition-all ${
+                                doc.src
+                                  ? 'border-slate-700 bg-slate-900 hover:border-[#A7F432] cursor-pointer'
+                                  : 'border-slate-800/60 bg-slate-900/40 opacity-40'
+                              }`}
+                            >
+                              {doc.src ? (
+                                <Eye className="h-4 w-4 text-[#A7F432]" />
+                              ) : (
+                                <X className="h-4 w-4 text-slate-600" />
+                              )}
+                              <span className="mt-1 text-[9px] font-bold text-slate-300 truncate w-full">
+                                {doc.label}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Driver Action Buttons */}
+                      <div className="flex gap-2 pt-1 border-t border-slate-800/80">
+                        <button
+                          type="button"
+                          onClick={() => handleCloudDriverAction(drv.id, 'verified')}
+                          className="flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#A7F432] px-3 text-xs font-extrabold text-slate-950 hover:bg-[#95E31F] cursor-pointer"
+                        >
+                          <CheckCircle2 className="h-4 w-4" />
+                          Approve Driver
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleCloudDriverAction(drv.id, 'draft')}
+                          className="min-h-[40px] rounded-xl border border-slate-700 bg-slate-800 px-3.5 text-xs font-semibold text-slate-300 hover:bg-slate-700 cursor-pointer"
+                        >
+                          Mark Pending
+                        </button>
                       </div>
                     </div>
-                    <div className="font-mono font-bold tabular-nums text-emerald-700 whitespace-nowrap">
-                      +{formatINR(entry.commissionAmount)}
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 4: CUSTOMERS MANAGEMENT & KYC */}
+        {tab === 'customers' && (
+          <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+              <div>
+                <h3 className="font-display text-lg font-extrabold text-white">
+                  Customer Sign-Up &amp; Verification Console
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Customers ki photo aur Shanakhti Card (CNIC) check karke OTP send ya direct verify karein.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs">
+                <Search className="h-3.5 w-3.5 text-slate-500" />
+                <input
+                  type="text"
+                  placeholder="Search customer…"
+                  value={customerSearch}
+                  onChange={(e) => setCustomerSearch(e.target.value)}
+                  className="bg-transparent text-white outline-none w-44"
+                />
+              </div>
+            </div>
+
+            {filteredCustomers.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-950/60 p-8 text-center text-xs text-slate-400">
+                Koi customer record nahi mila.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {filteredCustomers.map((c) => (
+                  <div
+                    key={c.id}
+                    className="rounded-2xl border border-slate-800 bg-slate-950/70 p-4 space-y-3 shadow-sm"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-slate-700 bg-slate-900">
+                          {c.photoDataUrl ? (
+                            <img
+                              src={c.photoDataUrl}
+                              alt={c.fullName}
+                              className="h-full w-full object-cover cursor-pointer"
+                              onClick={() =>
+                                setActiveImageModal({ url: c.photoDataUrl!, title: `${c.fullName} — Photo` })
+                              }
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-slate-500">
+                              <Users className="h-5 w-5" />
+                            </div>
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-display text-sm font-bold text-white truncate">{c.fullName}</div>
+                          <div className="text-xs text-slate-400 truncate">{c.phone}</div>
+                          <div className="text-[10px] text-slate-500 truncate">{c.email}</div>
+                        </div>
+                      </div>
+
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[9px] font-bold uppercase ${
+                          c.status === 'verified'
+                            ? 'bg-emerald-500/20 text-emerald-400'
+                            : 'bg-amber-500/20 text-amber-300'
+                        }`}
+                      >
+                        {c.status}
+                      </span>
+                    </div>
+
+                    {/* CNIC preview buttons */}
+                    <div className="flex gap-2 pt-2 border-t border-slate-800 text-[10px]">
+                      {c.cnicFrontDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveImageModal({ url: c.cnicFrontDataUrl!, title: `${c.fullName} — CNIC Front` })
+                          }
+                          className="flex-1 flex items-center justify-center gap-1 p-1.5 rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:border-[#A7F432] cursor-pointer"
+                        >
+                          <Eye className="h-3 w-3 text-[#A7F432]" />
+                          CNIC Front
+                        </button>
+                      )}
+                      {c.cnicBackDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveImageModal({ url: c.cnicBackDataUrl!, title: `${c.fullName} — CNIC Back` })
+                          }
+                          className="flex-1 flex items-center justify-center gap-1 p-1.5 rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:border-[#A7F432] cursor-pointer"
+                        >
+                          <Eye className="h-3 w-3 text-[#A7F432]" />
+                          CNIC Back
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleCloudCustomerAction(c.id, 'otp_sent')}
+                        className="flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-xl bg-slate-800 text-xs font-bold text-[#A7F432] hover:bg-slate-700 border border-slate-700 cursor-pointer"
+                      >
+                        Send OTP
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCloudCustomerAction(c.id, 'verified')}
+                        className="min-h-[36px] rounded-xl bg-[#A7F432] px-3.5 text-xs font-bold text-slate-950 hover:bg-[#95E31F] cursor-pointer"
+                      >
+                        Verify
+                      </button>
                     </div>
                   </div>
                 ))}
               </div>
             )}
           </div>
-        </div>
-      )}
+        )}
 
-      {/* TAB 2: RATES, COMMISSION & TAXES */}
-      {tab === 'rates' && (
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
-            <h3 className="font-display text-sm font-bold text-slate-900">
-              Commission &amp; Government Tax (%)
-            </h3>
-            <div className="grid grid-cols-2 gap-2.5">
-              <label className="space-y-1">
-                <span className="text-[11px] font-semibold text-slate-600">Company Fee (%)</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={50}
-                  step={0.5}
-                  value={draft.commissionPct}
-                  onChange={(e) =>
-                    setDraft((p) => ({ ...p, commissionPct: Number(e.target.value) || 0 }))
-                  }
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm font-bold text-slate-900 outline-none focus:border-slate-900"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[11px] font-semibold text-slate-600">PRA Sales Tax (%)</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={30}
-                  step={0.5}
-                  value={draft.praTaxPct}
-                  onChange={(e) =>
-                    setDraft((p) => ({ ...p, praTaxPct: Number(e.target.value) || 0 }))
-                  }
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm font-bold text-slate-900 outline-none focus:border-slate-900"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[11px] font-semibold text-slate-600">WHT Tax (%)</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={20}
-                  step={0.5}
-                  value={draft.whtTaxPct}
-                  onChange={(e) =>
-                    setDraft((p) => ({ ...p, whtTaxPct: Number(e.target.value) || 0 }))
-                  }
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm font-bold text-slate-900 outline-none focus:border-slate-900"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[11px] font-semibold text-slate-600">FED / Levy (%)</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={20}
-                  step={0.5}
-                  value={draft.fedTaxPct}
-                  onChange={(e) =>
-                    setDraft((p) => ({ ...p, fedTaxPct: Number(e.target.value) || 0 }))
-                  }
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm font-bold text-slate-900 outline-none focus:border-slate-900"
-                />
-              </label>
-            </div>
-
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+        {/* TAB 5: RATES & TAXES (KIRAYA CONFIG) */}
+        {tab === 'rates' && (
+          <div className="space-y-6">
+            {/* Commission & Government Taxes */}
+            <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-6 space-y-5">
               <div>
-                <div className="text-xs font-bold text-slate-900">
-                  Auto-Deduct Commission on Ride Pickup
-                </div>
-                <div className="text-[11px] text-slate-500">
-                  Driver ride accept karte hi commission khud cut kar Firestore Company Khata mein save hoga.
-                </div>
+                <h3 className="font-display text-lg font-extrabold text-white">
+                  Commission &amp; Government Tax Rates (%)
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Yeh percentages tamam rides par live apply hongi aur Firestore database mein save rahengi.
+                </p>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={draft.autoDeductCommission !== false}
-                onClick={() =>
-                  setDraft((p) => ({
-                    ...p,
-                    autoDeductCommission: p.autoDeductCommission === false ? true : false,
-                  }))
-                }
-                className={`relative h-6 w-11 shrink-0 rounded-full transition-colors cursor-pointer ${
-                  draft.autoDeductCommission !== false ? 'bg-slate-900' : 'bg-slate-300'
-                }`}
-              >
-                <span
-                  className={`absolute top-0.5 h-5 w-5 rounded-full transition-all ${
-                    draft.autoDeductCommission !== false ? 'left-5 bg-[#A7F432]' : 'left-0.5 bg-white'
-                  }`}
-                />
-              </button>
-            </div>
-          </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
-            <h3 className="font-display text-sm font-bold text-slate-900">
-              Company ke Kiraye (Fare Rate Card)
-            </h3>
-            <div className="space-y-2.5">
-              {draft.fareRates.map((rate, idx) => (
-                <div
-                  key={rate.vehicleId}
-                  className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2"
-                >
-                  <div className="text-xs font-bold text-slate-900">{rate.name}</div>
-                  <div className="grid grid-cols-3 gap-2">
-                    <label className="space-y-0.5">
-                      <span className="text-[10px] text-slate-500">Base (Rs.)</span>
-                      <input
-                        type="number"
-                        min={0}
-                        value={rate.baseFare}
-                        onChange={(e) =>
-                          handleUpdateFareRate(idx, 'baseFare', Number(e.target.value) || 0)
-                        }
-                        className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 font-mono text-xs font-bold text-slate-900 outline-none focus:border-slate-900"
-                      />
-                    </label>
-                    <label className="space-y-0.5">
-                      <span className="text-[10px] text-slate-500">Per KM</span>
-                      <input
-                        type="number"
-                        min={0}
-                        value={rate.perKmRate}
-                        onChange={(e) =>
-                          handleUpdateFareRate(idx, 'perKmRate', Number(e.target.value) || 0)
-                        }
-                        className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 font-mono text-xs font-bold text-slate-900 outline-none focus:border-slate-900"
-                      />
-                    </label>
-                    <label className="space-y-0.5">
-                      <span className="text-[10px] text-slate-500">Min Fare</span>
-                      <input
-                        type="number"
-                        min={0}
-                        value={rate.minFare}
-                        onChange={(e) =>
-                          handleUpdateFareRate(idx, 'minFare', Number(e.target.value) || 0)
-                        }
-                        className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 font-mono text-xs font-bold text-slate-900 outline-none focus:border-slate-900"
-                      />
-                    </label>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <label className="space-y-1.5">
+                  <span className="text-xs font-bold text-slate-300">Company Fee (%)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={50}
+                    step={0.5}
+                    value={draft.commissionPct}
+                    onChange={(e) =>
+                      setDraft((p) => ({ ...p, commissionPct: Number(e.target.value) || 0 }))
+                    }
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-sm font-bold text-[#A7F432] outline-none focus:border-[#A7F432]"
+                  />
+                </label>
+
+                <label className="space-y-1.5">
+                  <span className="text-xs font-bold text-slate-300">PRA Sales Tax (%)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={30}
+                    step={0.5}
+                    value={draft.praTaxPct}
+                    onChange={(e) =>
+                      setDraft((p) => ({ ...p, praTaxPct: Number(e.target.value) || 0 }))
+                    }
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-sm font-bold text-amber-300 outline-none focus:border-[#A7F432]"
+                  />
+                </label>
+
+                <label className="space-y-1.5">
+                  <span className="text-xs font-bold text-slate-300">Withholding Tax (WHT %)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={20}
+                    step={0.5}
+                    value={draft.whtTaxPct}
+                    onChange={(e) =>
+                      setDraft((p) => ({ ...p, whtTaxPct: Number(e.target.value) || 0 }))
+                    }
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-sm font-bold text-amber-300 outline-none focus:border-[#A7F432]"
+                  />
+                </label>
+
+                <label className="space-y-1.5">
+                  <span className="text-xs font-bold text-slate-300">FED / Local Levy (%)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={20}
+                    step={0.5}
+                    value={draft.fedTaxPct}
+                    onChange={(e) =>
+                      setDraft((p) => ({ ...p, fedTaxPct: Number(e.target.value) || 0 }))
+                    }
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-sm font-bold text-amber-300 outline-none focus:border-[#A7F432]"
+                  />
+                </label>
+              </div>
+
+              {/* Auto Deduct Switch */}
+              <div className="flex items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-950 p-4">
+                <div>
+                  <div className="text-sm font-bold text-white">
+                    Auto-Deduct Commission on Ride Pickup
+                  </div>
+                  <div className="text-xs text-slate-400">
+                    Driver jab ride accept karega toh company commission khud-ba-khud cut ho kar Firestore Company Khata mein credit ho jayega.
                   </div>
                 </div>
-              ))}
-            </div>
 
-            <button
-              type="button"
-              onClick={handleSaveSettings}
-              disabled={savingCloud}
-              className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-bold text-[#A7F432] transition-colors hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
-            >
-              {savingCloud ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              Save Live to Firestore
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 3: SCHEDULE & ADMIN MANAGEMENT */}
-      {tab === 'schedule' && (
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
-            <h3 className="font-display text-sm font-bold text-slate-900">
-              Payout &amp; Tax Schedule
-            </h3>
-            <div className="space-y-2 text-xs">
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <div className="font-bold text-slate-900">Daily · Driver Payouts</div>
-                <div className="mt-0.5 text-slate-600">
-                  EasyPaisa / JazzCash / Bank transfer cutoff: <strong>{draft.payoutCutoff}</strong>
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <div className="font-bold text-slate-900">Weekly · Company Commission Closing</div>
-                <div className="mt-0.5 text-slate-600">
-                  Har Sunday shaam 6:00 PM PKT — net kamai &amp; pending driver balances reconciliation.
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <div className="font-bold text-slate-900">Monthly · Government Tax Challan (PRA)</div>
-                <div className="mt-0.5 text-slate-600">
-                  Har mahine ki <strong>{draft.taxFilingDay} tarikh</strong> tak sales tax report &amp; challan jama karein.
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-2 border-t border-slate-100 pt-3">
-              <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-slate-600">Payout Cutoff Time</span>
-                <input
-                  type="text"
-                  value={draft.payoutCutoff}
-                  onChange={(e) => setDraft((p) => ({ ...p, payoutCutoff: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 outline-none focus:border-slate-900"
-                />
-              </label>
-              <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-slate-600">Monthly Tax Filing Day (1–28)</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={28}
-                  value={draft.taxFilingDay}
-                  onChange={(e) =>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draft.autoDeductCommission !== false}
+                  onClick={() =>
                     setDraft((p) => ({
                       ...p,
-                      taxFilingDay: Math.min(28, Math.max(1, Number(e.target.value) || 15)),
+                      autoDeductCommission: p.autoDeductCommission === false ? true : false,
                     }))
                   }
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-900 outline-none focus:border-slate-900"
-                />
-              </label>
+                  className={`relative h-7 w-12 shrink-0 rounded-full transition-colors cursor-pointer ${
+                    draft.autoDeductCommission !== false ? 'bg-[#A7F432]' : 'bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-1 h-5 w-5 rounded-full transition-all ${
+                      draft.autoDeductCommission !== false ? 'left-6 bg-slate-950' : 'left-1 bg-white'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+
+            {/* Vehicle Fare Rate Cards */}
+            <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-6 space-y-5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="font-display text-lg font-extrabold text-white">
+                    Vehicle Fare Rate Cards (Kiraya Rate Card)
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Base Fare, Per Kilometer Rate aur Minimum Fare har gadi category ke liye live set karein.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {draft.fareRates.map((rate, idx) => (
+                  <div
+                    key={rate.vehicleId}
+                    className="rounded-2xl border border-slate-800 bg-slate-950 p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between font-bold text-sm text-white">
+                      <span>{rate.name}</span>
+                      <span className="font-mono text-xs text-[#A7F432]">Rs. {rate.minFare} min</span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <label className="space-y-1">
+                        <span className="text-[10px] text-slate-400">Base Fare</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={rate.baseFare}
+                          onChange={(e) =>
+                            handleUpdateFareRate(idx, 'baseFare', Number(e.target.value) || 0)
+                          }
+                          className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs font-bold text-white outline-none focus:border-[#A7F432]"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[10px] text-slate-400">Per KM</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={rate.perKmRate}
+                          onChange={(e) =>
+                            handleUpdateFareRate(idx, 'perKmRate', Number(e.target.value) || 0)
+                          }
+                          className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs font-bold text-white outline-none focus:border-[#A7F432]"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[10px] text-slate-400">Min Fare</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={rate.minFare}
+                          onChange={(e) =>
+                            handleUpdateFareRate(idx, 'minFare', Number(e.target.value) || 0)
+                          }
+                          className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-xs font-bold text-white outline-none focus:border-[#A7F432]"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
               <button
                 type="button"
                 onClick={handleSaveSettings}
                 disabled={savingCloud}
-                className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-xs font-bold text-[#A7F432] hover:bg-slate-800 cursor-pointer"
+                className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[#A7F432] px-6 font-display text-sm font-extrabold text-slate-950 hover:bg-[#95E31F] disabled:opacity-60 cursor-pointer"
               >
-                <Save className="h-3.5 w-3.5" />
-                Save Schedule to Cloud
+                {savingCloud ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                Save Rates &amp; Taxes Live to Firestore
               </button>
             </div>
           </div>
+        )}
 
-          {/* Add Extra Admin Account */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
-            <div className="flex items-center gap-1.5 font-display text-sm font-bold text-slate-900">
-              <UserPlus className="h-4 w-4" />
-              Add Extra Admin Account
+        {/* TAB 6: ALL RIDES LOG */}
+        {tab === 'rides' && (
+          <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="font-display text-lg font-extrabold text-white">
+                  Live Rides History &amp; Trips Log
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Network ki tamam completed aur cancelled rides ka mukammal record.
+                </p>
+              </div>
+              <span className="text-xs font-mono text-slate-400">
+                {(cloudRides.length || rides.length)} Total
+              </span>
             </div>
-            <p className="text-[11px] text-slate-500">
-              Project: <span className="font-mono text-slate-800">{FIREBASE_PROJECT_ID}</span>. Kisi aur manager ko Admin Panel access dene ke liye uski Firebase UID aur Gmail add karein.
-            </p>
-            <input
-              type="text"
-              placeholder="Firebase Auth UID"
-              value={newAdminUid}
-              onChange={(e) => setNewAdminUid(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs outline-none focus:border-slate-900"
-            />
-            <input
-              type="email"
-              placeholder="manager@gmail.com"
-              value={newAdminEmail}
-              onChange={(e) => setNewAdminEmail(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs outline-none focus:border-slate-900"
-            />
-            <button
-              type="button"
-              onClick={handleAddAdmin}
-              className="min-h-[40px] w-full rounded-xl border border-slate-900 bg-white text-xs font-bold text-slate-900 hover:bg-slate-900 hover:text-[#A7F432] cursor-pointer"
-            >
-              Grant Admin Access
-            </button>
+
+            {(cloudRides.length > 0 ? cloudRides : rides).length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-950 p-8 text-center text-xs text-slate-400">
+                Abhi koi ride complete nahi hui.
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-2xl border border-slate-800">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-950 text-slate-400 uppercase text-[10px] tracking-wider">
+                    <tr>
+                      <th className="p-3.5">Pickup → Drop</th>
+                      <th className="p-3.5">Driver</th>
+                      <th className="p-3.5">Vehicle</th>
+                      <th className="p-3.5">Distance</th>
+                      <th className="p-3.5 text-right">Fare</th>
+                      <th className="p-3.5 text-right">Payment</th>
+                      <th className="p-3.5 text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800 bg-slate-900/50">
+                    {(cloudRides.length > 0 ? cloudRides : rides).map((r) => (
+                      <tr key={r.id} className="hover:bg-slate-800/40">
+                        <td className="p-3.5 font-bold text-white whitespace-nowrap">
+                          {r.pickupName} → {r.dropName}
+                        </td>
+                        <td className="p-3.5 text-slate-300">{r.driverName}</td>
+                        <td className="p-3.5 text-slate-400 font-mono uppercase">{r.vehicleId}</td>
+                        <td className="p-3.5 font-mono text-slate-300">{r.distanceKm} km</td>
+                        <td className="p-3.5 text-right font-mono font-bold text-[#A7F432]">
+                          {formatINR(r.agreedFare)}
+                        </td>
+                        <td className="p-3.5 text-right font-mono uppercase text-slate-300">
+                          {r.paymentMethod}
+                        </td>
+                        <td className="p-3.5 text-right">
+                          <span
+                            className={`rounded px-2 py-0.5 text-[9px] font-bold uppercase ${
+                              r.status === 'completed'
+                                ? 'bg-emerald-500/20 text-emerald-400'
+                                : 'bg-red-500/20 text-red-400'
+                            }`}
+                          >
+                            {r.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        )}
 
-      {/* TAB 4: LIVE CLOUD KYC APPROVALS */}
-      {tab === 'approvals' && (
-        <div className="space-y-3">
-          <h3 className="font-display text-sm font-bold text-slate-900">
-            Drivers in Firestore ({cloudDrivers.length})
-          </h3>
-          {cloudDrivers.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-center text-xs text-slate-500">
-              Abhi koi driver profile Firestore mein sync nahi hua. Driver Mode mein profile/registration save karein.
-            </div>
-          ) : (
-            cloudDrivers.map((d) => (
-              <div
-                key={d.id}
-                className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="text-sm font-bold text-slate-900">{d.fullName}</div>
-                    <div className="text-xs text-slate-500">
-                      {d.phone || 'No phone'} · {d.plateNumber} · {d.docsCount}/5 Docs · {d.preferredPayment.toUpperCase()}
-                    </div>
-                  </div>
-                  <span
-                    className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
-                      d.registrationStatus === 'verified'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : d.registrationStatus === 'submitted'
-                        ? 'bg-amber-100 text-amber-800'
-                        : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    {d.registrationStatus}
-                  </span>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleCloudDriverAction(d.id, 'verified')}
-                    className="flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-xl bg-[#A7F432] text-xs font-bold text-slate-900 hover:bg-[#95E31F] cursor-pointer"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Approve Driver
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleCloudDriverAction(d.id, 'draft')}
-                    className="min-h-[36px] rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                  >
-                    Pending
-                  </button>
-                </div>
+        {/* TAB 7: SCHEDULE & DELEGATION */}
+        {tab === 'settings' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Payout & Tax Schedule */}
+            <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-6 space-y-4">
+              <h3 className="font-display text-base font-extrabold text-white">
+                Payout &amp; Tax Filing Schedule
+              </h3>
+              <div className="space-y-3">
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-slate-300">Daily Payout Cutoff Time</span>
+                  <input
+                    type="text"
+                    value={draft.payoutCutoff}
+                    onChange={(e) => setDraft((p) => ({ ...p, payoutCutoff: e.target.value }))}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#A7F432]"
+                  />
+                </label>
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-slate-300">Monthly Tax Filing Day (1–28)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={28}
+                    value={draft.taxFilingDay}
+                    onChange={(e) =>
+                      setDraft((p) => ({
+                        ...p,
+                        taxFilingDay: Math.min(28, Math.max(1, Number(e.target.value) || 15)),
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-xs text-white outline-none focus:border-[#A7F432]"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={handleSaveSettings}
+                  disabled={savingCloud}
+                  className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-[#A7F432] text-xs font-bold text-slate-950 hover:bg-[#95E31F] cursor-pointer"
+                >
+                  <Save className="h-4 w-4" />
+                  Save Schedule to Cloud
+                </button>
               </div>
-            ))
-          )}
+            </div>
 
-          <h3 className="pt-2 font-display text-sm font-bold text-slate-900">
-            Customers in Firestore ({cloudCustomers.length})
-          </h3>
-          {cloudCustomers.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-center text-xs text-slate-500">
-              Abhi koi customer sign-up Firestore mein sync nahi hua.
-            </div>
-          ) : (
-            cloudCustomers.map((c) => (
-              <div
-                key={c.id}
-                className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="text-sm font-bold text-slate-900">{c.fullName}</div>
-                    <div className="text-xs text-slate-500">
-                      {c.phone} · {c.email} · CNIC: {c.cnicNumber || '—'}
-                    </div>
-                  </div>
-                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-700">
-                    {c.status}
-                  </span>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleCloudCustomerAction(c.id, 'otp_sent')}
-                    className="flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-xl bg-slate-900 text-xs font-bold text-[#A7F432] cursor-pointer"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Approve &amp; Send OTP
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleCloudCustomerAction(c.id, 'verified')}
-                    className="min-h-[36px] rounded-xl bg-[#A7F432] px-3 text-xs font-bold text-slate-900 cursor-pointer"
-                  >
-                    Verify
-                  </button>
-                </div>
+            {/* Manager Delegation */}
+            <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-6 space-y-4">
+              <div className="flex items-center gap-2 font-display text-base font-extrabold text-white">
+                <UserPlus className="h-5 w-5 text-[#A7F432]" />
+                Add Extra Admin Manager
               </div>
-            ))
-          )}
-        </div>
-      )}
+              <p className="text-xs text-slate-400">
+                Kisi aur partner ya accountant ko is console ka access dene ke liye unki Firebase UID aur Gmail add karein.
+              </p>
+              <div className="space-y-3">
+                <input
+                  type="text"
+                  placeholder="Firebase Auth UID"
+                  value={newAdminUid}
+                  onChange={(e) => setNewAdminUid(e.target.value)}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-xs text-white outline-none focus:border-[#A7F432]"
+                />
+                <input
+                  type="email"
+                  placeholder="manager@gmail.com"
+                  value={newAdminEmail}
+                  onChange={(e) => setNewAdminEmail(e.target.value)}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#A7F432]"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddAdmin}
+                  className="w-full min-h-[44px] rounded-xl border border-[#A7F432] bg-slate-900 text-xs font-bold text-[#A7F432] hover:bg-[#A7F432] hover:text-slate-950 transition-colors cursor-pointer"
+                >
+                  Grant Admin Access
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

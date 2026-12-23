@@ -30,6 +30,7 @@ import {
   VehicleId,
   WorldRegionPreset,
 } from '../types/ride';
+import { PAKISTAN_MAP_HUBS } from '../data/mockData';
 import { formatDevicePlaceLabel } from '../utils/deviceLocation';
 import { haversineDistanceKm } from '../utils/fare';
 
@@ -430,6 +431,9 @@ function FollowDeviceController({
 }
 
 export function WorldGoogleMap({
+  presets,
+  activePresetId,
+  onSelectPreset,
   pickup,
   drop,
   selectionTarget,
@@ -462,19 +466,20 @@ export function WorldGoogleMap({
   focusCamera,
 }: WorldGoogleMapProps) {
   const [mapType, setMapType] = useState<MapTypeChoice>('roadmap');
+  const [currentZoom, setCurrentZoom] = useState<number>(6);
   const [cameraTrigger, setCameraTrigger] = useState<{
     center: { lat: number; lng: number };
     zoom: number;
     key: string;
   }>({
-    center: { lat: 30.2906, lng: 73.0657 },
-    zoom: 14,
-    key: 'init',
+    center: { lat: 30.3753, lng: 69.3451 },
+    zoom: 6,
+    key: 'init_pk',
   });
   const [routePath, setRoutePath] = useState<Array<{ lat: number; lng: number }>>([]);
   const [tick, setTick] = useState(0);
 
-  // Sync camera whenever parent requests focus on device GPS location
+  // Sync camera whenever parent requests focus on device GPS location or Pakistan preset
   useEffect(() => {
     if (!focusCamera) return;
     setCameraTrigger(focusCamera);
@@ -555,8 +560,9 @@ export function WorldGoogleMap({
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#E5EBF0]">
-      {/* Top Floating Controls: Live GPS Bar + Pickup/Drop Tap */}
-      <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex flex-wrap items-start justify-between gap-2 lg:inset-x-4 lg:top-4">
+      {/* Top Floating Controls: Live GPS Bar + Pickup/Drop Tap + Pakistan Cities Strip */}
+      <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex flex-col gap-2 lg:inset-x-4 lg:top-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
         {/* Compact Live GPS & Online Device Location Control Bar */}
         <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white/95 px-2.5 py-1.5 text-[11px] shadow-sm backdrop-blur-md">
           {!isOnline || locationStatus === 'offline' ? (
@@ -718,6 +724,7 @@ export function WorldGoogleMap({
           </div>
         )}
       </div>
+      </div>
 
       {/* Bottom-Left Route Summary + Map Type Switcher */}
       <div className="pointer-events-none absolute bottom-5 left-3 z-20 flex flex-wrap items-end gap-2 lg:bottom-6 lg:left-4">
@@ -745,7 +752,7 @@ export function WorldGoogleMap({
         </div>
 
         <div className="hidden items-center gap-2.5 rounded-xl border border-slate-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur-md sm:flex">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-900 text-[#A7F432]">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#01411C] text-[#A7F432]">
             <Navigation className="h-3.5 w-3.5" />
           </div>
           <div className="text-xs leading-tight">
@@ -762,12 +769,12 @@ export function WorldGoogleMap({
         </div>
       </div>
 
-      {/* Real Interactive Worldwide Google Map centered on Arifwala, Pakistan by default */}
+      {/* Real Interactive Google Map of Pakistan (nationwide coverage from Karachi/Gwadar to Gilgit/Skardu) */}
       <GoogleMap
         mapId="DEMO_MAP_ID"
-        defaultCenter={{ lat: 30.2906, lng: 73.0657 }}
-        defaultZoom={14}
-        minZoom={2}
+        defaultCenter={{ lat: 30.3753, lng: 69.3451 }}
+        defaultZoom={6}
+        minZoom={4}
         maxZoom={20}
         mapTypeId={mapType}
         gestureHandling="greedy"
@@ -777,6 +784,12 @@ export function WorldGoogleMap({
         fullscreenControl={false}
         zoomControl={true}
         onClick={handleMapClick}
+        onZoomChanged={(ev) => {
+          const z = ev.detail?.zoom;
+          if (typeof z === 'number' && Number.isFinite(z)) {
+            setCurrentZoom(z);
+          }
+        }}
         internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
         style={{ width: '100%', height: '100%' }}
       >
@@ -789,7 +802,7 @@ export function WorldGoogleMap({
         <RouteOverlayController
           origin={routeOrigin}
           destination={routeDest}
-          suppressAutoFit={liveTracking && followDevice}
+          suppressAutoFit={(liveTracking && followDevice) || activePresetId === 'pakistan'}
           onRouteComputed={onRouteComputed}
           onRoutePathReady={setRoutePath}
         />
@@ -849,6 +862,37 @@ export function WorldGoogleMap({
             )}
           </AdvancedMarker>
         )}
+
+        {/* Interactive All-Pakistan City Hub Markers when zoomed out */}
+        {!activeRide &&
+          currentZoom <= 7 &&
+          PAKISTAN_MAP_HUBS.map((hub) => {
+            const matchedPreset = presets.find((p) => p.id === hub.presetId);
+            return (
+              <AdvancedMarker
+                key={hub.id}
+                position={{ lat: hub.lat, lng: hub.lng }}
+                title={`${hub.name} (${hub.province})`}
+                onClick={() => {
+                  if (matchedPreset) {
+                    setCameraTrigger({
+                      center: matchedPreset.center,
+                      zoom: matchedPreset.zoom,
+                      key: `hub_${hub.id}_${Date.now()}`,
+                    });
+                    onSelectPreset(matchedPreset);
+                  }
+                }}
+              >
+                <div className="flex flex-col items-center cursor-pointer transition-transform hover:scale-110">
+                  <span className="whitespace-nowrap rounded-md border border-[#01411C]/30 bg-white/95 px-1.5 py-0.5 text-[10px] font-bold text-[#01411C] shadow-sm">
+                    {hub.name}
+                  </span>
+                  <span className="mt-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-[#01411C] shadow" />
+                </div>
+              </AdvancedMarker>
+            );
+          })}
 
         {/* Pickup Marker */}
         <AdvancedMarker position={routeOrigin} title={`Pickup: ${pickup.name}`}>

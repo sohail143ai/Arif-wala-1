@@ -11,9 +11,11 @@ import {
   Car,
   Check,
   Loader2,
+  MapPin,
   Minus,
   Navigation,
   Plus,
+  SlidersHorizontal,
   ShieldCheck,
   Smartphone,
   Truck,
@@ -45,8 +47,11 @@ import {
   CustomerProfile,
   DeviceLocationInfo,
   DriverOffer,
+  DriverPaymentMethod,
   DriverRegistrationData,
   DriverRequestItem,
+  DriverSettlementReceipt,
+  GovTaxLedgerEntry,
   GpsTrailPoint,
   LocationStatus,
   PaymentMethod,
@@ -60,7 +65,6 @@ import {
   calculateRecommendedFare,
   calculateRouteDistanceKm,
   formatINR,
-  generateIncomingDriverOffers,
   generateOtp,
   getAcceptanceLikelihood,
   getSmartDriverReply,
@@ -81,6 +85,20 @@ import { ActiveRidePanel } from './components/ActiveRidePanel';
 import { DriverModePanel } from './components/DriverModePanel';
 import { RidesAndWalletPanel } from './components/RidesAndWalletPanel';
 import { CustomerSignUpPanel } from './components/CustomerSignUpPanel';
+import { CustomerRideTier, CustomerSideDrawer } from './components/CustomerSideDrawer';
+import { DriverPageView, DriverSideDrawer, DriverThemeMode } from './components/DriverSideDrawer';
+import { DriverHubTab } from './components/DriverProfileHub';
+import { DEFAULT_DRIVER_PAYMENT_ACCOUNTS } from './components/DriverPaymentsPanel';
+import { DriverSettlementModal } from './components/DriverSettlementModal';
+import { PakistanCitiesModal } from './components/PakistanCitiesModal';
+import { PakistanLocationEntry } from './data/pakistanLocations';
+import { AppLanguage, OnboardingFlow } from './components/OnboardingFlow';
+import {
+  AccountScreenTab,
+  CustomerAccountScreens,
+  NoInternetScreen,
+  NotificationPrefs,
+} from './components/CustomerAccountScreens';
 import { AdminLedgerPanel, DEFAULT_ADMIN_SETTINGS } from './components/AdminLedgerPanel';
 import { auth, testConnection } from './lib/firebase';
 import {
@@ -91,7 +109,7 @@ import {
   syncDriverProfileToCloud,
 } from './lib/firestoreService';
 
-const STORAGE_KEY = 'biddrive_arifwala_v3';
+const STORAGE_KEY = 'biddrive_pk_live_v1';
 const MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? '';
 
 interface PersistedState {
@@ -106,6 +124,8 @@ interface PersistedState {
   adminSettings?: AdminSettings;
   companyBalance?: number;
   companyLedger?: CompanyLedgerEntry[];
+  govTaxBalance?: number;
+  govTaxLedger?: GovTaxLedgerEntry[];
 }
 
 const DEFAULT_CUSTOMER_PROFILE: CustomerProfile = {
@@ -117,12 +137,12 @@ const DEFAULT_CUSTOMER_PROFILE: CustomerProfile = {
 };
 
 const DEFAULT_DRIVER_PROFILE: DriverRegistrationData = {
-  fullName: 'Bilal Ahmed',
-  phone: '+92 300 1234567',
-  city: 'Arifwala',
+  fullName: '',
+  phone: '',
+  city: 'Lahore',
   vehicleType: 'mini',
-  vehicleModel: 'Suzuki WagonR AC · White',
-  plateNumber: 'ARF 24 8812',
+  vehicleModel: '',
+  plateNumber: '',
   cnicNumber: '',
   licenseNumber: '',
   documents: {},
@@ -138,7 +158,7 @@ const DEFAULT_DRIVER_PROFILE: DriverRegistrationData = {
     bankAccountTitle: '',
     bankAccountOrIban: '',
   },
-  intercityCities: ['Arifwala', 'Pakpattan', 'Sahiwal'],
+  intercityCities: ['Lahore', 'Islamabad', 'Karachi', 'Multan', 'Arifwala'],
 };
 
 function loadPersisted(): Partial<PersistedState> {
@@ -237,20 +257,46 @@ export default function App() {
   // Navigation & city state (defaults to Arifwala, Punjab, Pakistan)
   const [activeSection, setActiveSection] = useState<AppSection>('ride');
   const [previousSection, setPreviousSection] = useState<AppSection>('ride');
-  const [cityId, setCityId] = useState<CityId>('arifwala');
-  const [activePresetId, setActivePresetId] = useState<string>('arifwala');
+
+  useEffect(() => {
+    const handleCheckAdminHash = () => {
+      const hash = window.location.hash.toLowerCase();
+      const params = new URLSearchParams(window.location.search);
+      if (hash === '#admin' || params.get('admin') === 'true' || params.get('admin') === '1') {
+        setActiveSection('admin');
+      }
+    };
+    handleCheckAdminHash();
+    window.addEventListener('hashchange', handleCheckAdminHash);
+    return () => window.removeEventListener('hashchange', handleCheckAdminHash);
+  }, []);
+
+  const [cityId, setCityId] = useState<CityId>('lahore');
+  const [activePresetId, setActivePresetId] = useState<string>('pakistan');
   const city = CITIES[cityId];
 
-  // Pickup & drop locations (real-world lat/lng anywhere on Earth)
-  const [pickup, setPickup] = useState<CityLocation>(CITIES.arifwala.locations[0]);
-  const [drop, setDrop] = useState<CityLocation>(CITIES.arifwala.locations[1]);
+  // Pickup & drop locations (anywhere across Pakistan)
+  const [pickup, setPickup] = useState<CityLocation>({
+    id: 'pk_start_lhr',
+    name: 'Lahore',
+    area: 'Punjab, Pakistan',
+    lat: 31.5204,
+    lng: 74.3587,
+  });
+  const [drop, setDrop] = useState<CityLocation>({
+    id: 'pk_start_isb',
+    name: 'Islamabad',
+    area: 'Capital Territory, Pakistan',
+    lat: 33.6844,
+    lng: 73.0479,
+  });
   const [selectionTarget, setSelectionTarget] = useState<'pickup' | 'drop'>('drop');
 
   // Live online device GPS / IP location state
   const [userLocationInfo, setUserLocationInfo] = useState<DeviceLocationInfo | null>(null);
   const [locationStatus, setLocationStatus] = useState<LocationStatus>('checking');
   const [locationStatusMessage, setLocationStatusMessage] = useState<string>(
-    'Checking live GPS · Arifwala, Dist. Pakpattan…'
+    'Checking live GPS · All Pakistan Map…'
   );
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -309,10 +355,11 @@ export default function App() {
   const [rideNote, setRideNote] = useState('');
   const [passengers, setPassengers] = useState(1);
 
-  // Intercity options
+  // Intercity options (any city in Pakistan via search or quick chips)
   const [intercityDestId, setIntercityDestId] = useState<string>(
-    CITIES.arifwala.intercityDestinations[0].id
+    CITIES.lahore.intercityDestinations[0].id
   );
+  const [customIntercityDrop, setCustomIntercityDrop] = useState<CityLocation | null>(null);
   const [isRoundTrip, setIsRoundTrip] = useState(false);
   const [travelDate, setTravelDate] = useState('2026-12-23');
 
@@ -337,7 +384,7 @@ export default function App() {
     initialPersisted.savedPlaces ?? INITIAL_SAVED_PLACES
   );
   const [walletBalance, setWalletBalance] = useState<number>(
-    initialPersisted.walletBalance ?? 3500
+    initialPersisted.walletBalance ?? 0
   );
   const [transactions, setTransactions] = useState<WalletTransaction[]>(
     initialPersisted.transactions ?? INITIAL_WALLET_TXNS
@@ -346,6 +393,69 @@ export default function App() {
   // Navigation & history sub-tab state
   const [historyTab, setHistoryTab] = useState<'rides' | 'places' | 'wallet'>('rides');
   const [showCustomerSignUp, setShowCustomerSignUp] = useState(false);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [showCityMenu, setShowCityMenu] = useState(false);
+  const [cityMenuMode, setCityMenuMode] = useState<'city' | 'drop'>('city');
+  const [selectedAreaLabel, setSelectedAreaLabel] = useState('');
+  const [showBookingOptions, setShowBookingOptions] = useState(false);
+  const [rideTier, setRideTier] = useState<CustomerRideTier>('economy');
+  const [driverSubView, setDriverSubView] = useState<DriverPageView>('home');
+  const [driverHubOpen, setDriverHubOpen] = useState<DriverHubTab | null>(null);
+  const [driverPaymentOpen, setDriverPaymentOpen] = useState<DriverPaymentMethod | null>(null);
+  const [driverThemeMode, setDriverThemeMode] = useState<DriverThemeMode>(() => {
+    try {
+      const saved = window.localStorage.getItem('biddrive_driver_theme');
+      if (saved === 'light' || saved === 'dark' || saved === 'auto') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'auto';
+  });
+  const [isNightTime, setIsNightTime] = useState<boolean>(() => {
+    const h = new Date().getHours();
+    return h >= 18 || h < 6;
+  });
+
+  useEffect(() => {
+    const updateClock = () => {
+      const h = new Date().getHours();
+      setIsNightTime(h >= 18 || h < 6);
+    };
+    const timer = window.setInterval(updateClock, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('biddrive_driver_theme', driverThemeMode);
+    } catch {
+      // ignore storage errors
+    }
+  }, [driverThemeMode]);
+
+  const [customerDarkMode, setCustomerDarkMode] = useState(false);
+  const [accountTabOpen, setAccountTabOpen] = useState<AccountScreenTab | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState<'customer' | 'driver' | null>(null);
+  const [appLanguage, setAppLanguage] = useState<AppLanguage>('ur');
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs>({
+    rideUpdates: true,
+    offers: true,
+    promotions: false,
+    sound: true,
+    vibration: true,
+  });
+
+  const isDriverDarkActive =
+    activeSection === 'driver' &&
+    (driverThemeMode === 'dark' || (driverThemeMode === 'auto' && isNightTime));
+  const isAppDarkActive = activeSection === 'driver' ? isDriverDarkActive : customerDarkMode;
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isAppDarkActive);
+    return () => {
+      document.documentElement.classList.remove('dark');
+    };
+  }, [isAppDarkActive]);
 
   // Customer sign up & OTP state
   const [customerProfile, setCustomerProfile] = useState<CustomerProfile>(
@@ -358,10 +468,10 @@ export default function App() {
     INITIAL_DRIVER_REQUESTS
   );
   const [driverEarnings, setDriverEarnings] = useState<number>(
-    initialPersisted.driverEarnings ?? 4280
+    initialPersisted.driverEarnings ?? 0
   );
   const [driverTrips, setDriverTrips] = useState<number>(
-    initialPersisted.driverTrips ?? 6
+    initialPersisted.driverTrips ?? 0
   );
   const [driverProfile, setDriverProfile] = useState<DriverRegistrationData>(
     initialPersisted.driverProfile ?? DEFAULT_DRIVER_PROFILE
@@ -375,6 +485,14 @@ export default function App() {
   const [companyLedger, setCompanyLedger] = useState<CompanyLedgerEntry[]>(
     initialPersisted.companyLedger ?? []
   );
+  const [govTaxBalance, setGovTaxBalance] = useState<number>(
+    initialPersisted.govTaxBalance ?? 0
+  );
+  const [govTaxLedger, setGovTaxLedger] = useState<GovTaxLedgerEntry[]>(
+    initialPersisted.govTaxLedger ?? []
+  );
+  const [settlementReceipt, setSettlementReceipt] =
+    useState<DriverSettlementReceipt | null>(null);
 
   useEffect(() => {
     try {
@@ -390,6 +508,8 @@ export default function App() {
         adminSettings,
         companyBalance,
         companyLedger,
+        govTaxBalance,
+        govTaxLedger,
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -407,6 +527,8 @@ export default function App() {
     adminSettings,
     companyBalance,
     companyLedger,
+    govTaxBalance,
+    govTaxLedger,
   ]);
 
   const showNotice = useCallback((text: string) => {
@@ -427,13 +549,10 @@ export default function App() {
 
       if (info.source === 'gps') {
         setLocationStatus('gps_live');
-        const cityLabel =
-          nearestCityId === 'arifwala'
-            ? 'Arifwala, Dist. Pakpattan'
-            : `${CITIES[nearestCityId].name}, Pakistan`;
+        const cityLabel = `${CITIES[nearestCityId].name}, Pakistan`;
         const placeText = info.city
           ? formatDevicePlaceLabel(info)
-          : nearestDist < 45
+          : nearestDist < 55
           ? cityLabel
           : `${coords.lat.toFixed(4)}° N, ${coords.lng.toFixed(4)}° E`;
         setLocationStatusMessage(
@@ -544,12 +663,9 @@ export default function App() {
               ? pos.coords.heading
               : null;
           const { cityId: nearId, distanceKm: nearDist } = findNearestCity(coords, CITIES);
-          const nearLabel =
-            nearId === 'arifwala'
-              ? 'Arifwala, Dist. Pakpattan'
-              : `${CITIES[nearId].name}, Pakistan`;
+          const nearLabel = `${CITIES[nearId].name}, Pakistan`;
           const updatedPlaceText =
-            nearDist < 45
+            nearDist < 55
               ? nearLabel
               : `${coords.lat.toFixed(5)}° N, ${coords.lng.toFixed(5)}° E`;
 
@@ -787,7 +903,7 @@ export default function App() {
         setLocatingDevice(false);
         setLiveTracking(false);
         setLocationStatus('offline');
-        setLocationStatusMessage('Offline · Showing Arifwala, Dist. Pakpattan default');
+        setLocationStatusMessage('Offline · Showing All Pakistan Map');
         if (!isInitialAuto) {
           showNotice('Device is offline — reconnect internet or allow GPS');
         }
@@ -822,8 +938,8 @@ export default function App() {
       setLocationStatus(gpsDenied ? 'blocked' : 'error');
       setLocationStatusMessage(
         gpsDenied
-          ? 'GPS blocked · Default: Arifwala, Dist. Pakpattan'
-          : 'Could not detect device · Default: Arifwala, Dist. Pakpattan'
+          ? 'GPS blocked · Showing Pakistan Map'
+          : 'Select any city on Pakistan Map'
       );
       if (!isInitialAuto) {
         showNotice(
@@ -845,7 +961,7 @@ export default function App() {
     setLiveTracking(true);
     setFollowDevice(true);
     setLocationStatus('checking');
-    setLocationStatusMessage('Requesting device GPS · Arifwala, Dist. Pakpattan…');
+    setLocationStatusMessage('Requesting device GPS across Pakistan…');
     // Call synchronously in the click event stack (no await, no setTimeout!)
     startDirectGpsWatch(true);
   }, [startDirectGpsWatch]);
@@ -926,11 +1042,27 @@ export default function App() {
   }, [locateDevice]);
 
   const selectedIntercity = useMemo(() => {
+    if (customIntercityDrop) {
+      const dKm = calculateRouteDistanceKm(pickup, customIntercityDrop);
+      const mins = calculateDurationMin(dKm, 'intercity');
+      const hrs = Math.floor(mins / 60);
+      const rem = mins % 60;
+      return {
+        id: customIntercityDrop.id,
+        name: customIntercityDrop.name,
+        state: customIntercityDrop.area || 'Pakistan',
+        lat: customIntercityDrop.lat,
+        lng: customIntercityDrop.lng,
+        distanceKm: dKm,
+        durationHrs: `${hrs}h ${String(rem).padStart(2, '0')}m`,
+        baseFare: calculateRecommendedFare({ vehicleId: 'intercity', distanceKm: dKm }),
+      };
+    }
     return (
       city.intercityDestinations.find((d) => d.id === intercityDestId) ??
       city.intercityDestinations[0]
     );
-  }, [city, intercityDestId]);
+  }, [city, intercityDestId, customIntercityDrop, pickup]);
 
   const effectiveDrop = useMemo<CityLocation>(() => {
     if (activeSection === 'intercity') {
@@ -964,28 +1096,28 @@ export default function App() {
       : vehicleId;
 
   const distanceKm = useMemo(() => {
-    if (activeSection === 'intercity') return selectedIntercity.distanceKm;
     if (liveRouteMetrics && liveRouteMetrics.key === routePairKey) {
       return liveRouteMetrics.distanceKm;
     }
+    if (activeSection === 'intercity') return selectedIntercity.distanceKm;
     return calculateRouteDistanceKm(pickup, effectiveDrop);
   }, [activeSection, selectedIntercity, liveRouteMetrics, routePairKey, pickup, effectiveDrop]);
 
   const durationMin = useMemo(() => {
+    if (liveRouteMetrics && liveRouteMetrics.key === routePairKey) {
+      return liveRouteMetrics.durationMin;
+    }
     if (activeSection === 'intercity') {
       const parts = selectedIntercity.durationHrs.match(/(\d+)h\s*(\d+)?m?/);
       const hrs = parts ? Number(parts[1]) : 3;
       const mins = parts && parts[2] ? Number(parts[2]) : 0;
       return hrs * 60 + mins;
     }
-    if (liveRouteMetrics && liveRouteMetrics.key === routePairKey) {
-      return liveRouteMetrics.durationMin;
-    }
     return calculateDurationMin(distanceKm, effectiveVehicleId);
   }, [activeSection, selectedIntercity, liveRouteMetrics, routePairKey, distanceKm, effectiveVehicleId]);
 
   const recommendedFare = useMemo(() => {
-    if (activeSection === 'intercity') {
+    if (activeSection === 'intercity' && !customIntercityDrop) {
       return isRoundTrip
         ? Math.round((selectedIntercity.baseFare * 1.78) / 10) * 10
         : selectedIntercity.baseFare;
@@ -1061,8 +1193,9 @@ export default function App() {
   const handleSelectWorldPreset = (preset: WorldRegionPreset) => {
     setActivePresetId(preset.id);
     setFollowDevice(false);
-    if (preset.id === 'world') {
-      showNotice('Zoomed out to full world map — search or click any place');
+    setCustomIntercityDrop(null);
+    if (preset.id === 'pakistan') {
+      showNotice('All Pakistan Map — tap any city pin or search anywhere in Pakistan');
       return;
     }
     if (preset.cityId) {
@@ -1071,10 +1204,11 @@ export default function App() {
       setPickup(nextCity.locations[0]);
       setDrop(nextCity.locations[Math.min(1, nextCity.locations.length - 1)]);
       setIntercityDestId(nextCity.intercityDestinations[0].id);
+      showNotice(`Switched to ${nextCity.name}, Pakistan`);
     } else if (preset.pickup && preset.drop) {
       setPickup(preset.pickup);
       setDrop(preset.drop);
-      showNotice(`Switched map to ${preset.label}`);
+      showNotice(`Switched map to ${preset.label}, Pakistan`);
     }
     if (bookingStage === 'bidding') {
       clearOfferTimers();
@@ -1085,6 +1219,7 @@ export default function App() {
 
   const handleSelectSection = (section: AppSection) => {
     setShowCustomerSignUp(false);
+    setAccountTabOpen(null);
     if (section !== activeSection) {
       setPreviousSection(activeSection);
     }
@@ -1217,38 +1352,50 @@ export default function App() {
     setDriverOffers([]);
     setBookingStage('bidding');
 
-    const incoming = generateIncomingDriverOffers({
+    // Publish this real customer booking into Driver Mode requests with exact coordinates
+    const realReq: DriverRequestItem = {
+      id: `live_req_${Date.now()}`,
+      riderName: customerProfile.fullName.trim() || 'Passenger',
+      riderRating: customerProfile.rating ?? 5.0,
+      riderTrips: customerProfile.tripsCount ?? 0,
       vehicleId: effectiveVehicleId,
+      pickupName: pickup.name,
+      dropName: effectiveDrop.name,
+      pickupLat: pickup.lat,
+      pickupLng: pickup.lng,
+      dropLat: effectiveDrop.lat,
+      dropLng: effectiveDrop.lng,
+      distanceKm,
+      pickupAwayKm: userLocation
+        ? Math.round(
+            haversineDistanceKm(userLocation, { lat: pickup.lat, lng: pickup.lng }) * 10
+          ) / 10
+        : 0.5,
       offeredFare,
       recommendedFare,
-    });
-
-    incoming.forEach((offer, idx) => {
-      const delayMs = 650 + idx * 1250;
-      const timerId = window.setTimeout(() => {
-        if (autoAccept && idx === 0 && offer.claimedFare <= offeredFare) {
-          acceptOffer(offer, offeredFare);
-          return;
-        }
-        setDriverOffers((prev) => {
-          if (prev.some((o) => o.id === offer.id)) return prev;
-          return [...prev, offer];
-        });
-      }, delayMs);
-      offerTimersRef.current.push(timerId);
-    });
+      paymentMethod,
+      note: rideNote.trim() || undefined,
+      cargoLabel:
+        effectiveVehicleId === 'freight'
+          ? `${cargoType} · ${cargoWeightKg} kg · ${helpersCount} helper`
+          : undefined,
+      status: 'open',
+      createdAt: Date.now(),
+    };
+    setDriverRequests((prev) => [realReq, ...prev]);
+    showNotice(`Live request sent (${formatINR(offeredFare)}) — waiting for online drivers`);
   };
 
   const handleBoostOffer = (delta: number) => {
     const nextFare = offeredFare + delta;
     setOfferedFare(nextFare);
-    setDriverOffers((prev) =>
-      prev.map((o) =>
-        o.claimedFare <= nextFare
-          ? { ...o, claimedFare: nextFare, message: 'Accepted your updated offer' }
-          : o
-      )
-    );
+    setDriverRequests((prev) => {
+      const idx = prev.findIndex((r) => r.status === 'open' && r.id.startsWith('live_req_'));
+      if (idx === -1) return prev;
+      const next = [...prev];
+      next[idx] = { ...next[idx], offeredFare: nextFare };
+      return next;
+    });
     showNotice(`Offer raised to ${formatINR(nextFare)}`);
   };
 
@@ -1259,29 +1406,7 @@ export default function App() {
       )
     );
 
-    const timerId = window.setTimeout(() => {
-      setDriverOffers((prev) =>
-        prev.map((o) => {
-          if (o.id !== offerId) return o;
-          if (counterFare >= offeredFare * 0.96) {
-            return {
-              ...o,
-              claimedFare: counterFare,
-              status: 'pending',
-              message: `Agreed to your ${formatINR(counterFare)} counter-offer`,
-            };
-          }
-          const middle = Math.round((counterFare + o.claimedFare) / 2 / 10) * 10;
-          return {
-            ...o,
-            claimedFare: middle,
-            status: 'pending',
-            message: `Final best offer: ${formatINR(middle)}`,
-          };
-        })
-      );
-    }, 1350);
-    offerTimersRef.current.push(timerId);
+    showNotice(`Counter-offer of ${formatINR(counterFare)} sent to driver.`);
   };
 
   const handleDeclineOffer = (offerId: string) => {
@@ -1492,20 +1617,82 @@ export default function App() {
     return res.ok;
   };
 
-  const handleToggleAutoCommission = () => {
-    setAdminSettings((prev) => {
-      const nextVal = prev.autoDeductCommission === false ? true : false;
-      showNotice(
-        nextVal
-          ? `Auto Commission ON (${prev.commissionPct}% fee auto-deposited to Company Khata)`
-          : 'Auto Commission turned OFF'
-      );
-      return { ...prev, autoDeductCommission: nextVal };
-    });
-  };
+  const focusDriverTripOnMap = useCallback(
+    (req: DriverRequestItem, phase: 'to_pickup' | 'to_drop') => {
+      const hasPickupCoords = req.pickupLat != null && req.pickupLng != null;
+      const hasDropCoords = req.dropLat != null && req.dropLng != null;
+
+      if (phase === 'to_pickup' && hasPickupCoords) {
+        const dest = { lat: req.pickupLat!, lng: req.pickupLng! };
+        // Use driver's live GPS if reasonably close (< 150 km), otherwise show approach route
+        const driverClose =
+          userLocation && haversineDistanceKm(userLocation, dest) < 150;
+        const origin = driverClose
+          ? userLocation
+          : { lat: dest.lat - 0.012, lng: dest.lng - 0.014 };
+        setFollowDevice(false);
+        setPickup({
+          id: `drv_origin_${req.id}`,
+          name: driverClose ? 'Your Location' : 'Driver Approach',
+          area: 'En route to pickup',
+          lat: origin.lat,
+          lng: origin.lng,
+        });
+        setDrop({
+          id: `drv_pickup_${req.id}`,
+          name: req.pickupName,
+          area: `Passenger: ${req.riderName}`,
+          lat: dest.lat,
+          lng: dest.lng,
+        });
+        setFocusCamera({
+          center: dest,
+          zoom: 14,
+          key: `drv_to_pickup_${req.id}_${Date.now()}`,
+        });
+        showNotice(`Auto Google Map → Passenger pickup: ${req.pickupName}`);
+      } else if (phase === 'to_drop' && hasDropCoords) {
+        const origin = hasPickupCoords
+          ? { lat: req.pickupLat!, lng: req.pickupLng! }
+          : { lat: pickup.lat, lng: pickup.lng };
+        const dest = { lat: req.dropLat!, lng: req.dropLng! };
+        setFollowDevice(false);
+        setPickup({
+          id: `drv_p_start_${req.id}`,
+          name: req.pickupName,
+          area: 'Trip started',
+          lat: origin.lat,
+          lng: origin.lng,
+        });
+        setDrop({
+          id: `drv_drop_${req.id}`,
+          name: req.dropName,
+          area: `Drop-off for ${req.riderName}`,
+          lat: dest.lat,
+          lng: dest.lng,
+        });
+        setFocusCamera({
+          center: dest,
+          zoom: 13,
+          key: `drv_to_drop_${req.id}_${Date.now()}`,
+        });
+        showNotice(`Auto Google Map → Drop-off: ${req.dropName}`);
+      }
+    },
+    [userLocation, pickup.lat, pickup.lng, showNotice]
+  );
 
   const handleDriverClaimFare = (reqId: string, fare: number) => {
     const req = driverRequests.find((r) => r.id === reqId);
+    if (
+      req &&
+      req.status === 'open' &&
+      req.vehicleId !== 'intercity' &&
+      req.pickupAwayKm > 3
+    ) {
+      showNotice(`Ye City Ride ${req.pickupAwayKm} km door hai — radar ki had 3 km hai.`);
+      return;
+    }
     const title = req ? `${req.pickupName} → ${req.dropName}` : 'City Ride';
     const result = deductCommissionToCompany(title, fare, 'city_ride');
     if (!result.ok) return;
@@ -1527,12 +1714,38 @@ export default function App() {
       setDriverRequests((prev) =>
         prev.map((r) =>
           r.id === reqId
-            ? { ...r, status: 'accepted', myBidFare: fare, commissionDeducted: result.fee }
+            ? {
+                ...r,
+                status: 'accepted',
+                tripPhase: 'to_pickup',
+                myBidFare: fare,
+                commissionDeducted: result.fee,
+              }
             : r
         )
       );
-      showNotice(`Passenger accepted your ${formatINR(fare)} offer!`);
-    }, 1500);
+      if (req) {
+        setDriverSubView('home');
+        focusDriverTripOnMap(req, 'to_pickup');
+      } else {
+        showNotice(`Passenger accepted your ${formatINR(fare)} offer!`);
+      }
+    }, 1200);
+  };
+
+  const handleAdvanceDriverTripPhase = (
+    reqId: string,
+    phase: 'to_pickup' | 'arrived_pickup' | 'to_drop'
+  ) => {
+    const targetReq = driverRequests.find((r) => r.id === reqId);
+    setDriverRequests((prev) =>
+      prev.map((r) => (r.id === reqId ? { ...r, tripPhase: phase } : r))
+    );
+    if (phase === 'arrived_pickup') {
+      showNotice('Pickup par pohanch gaye! Sawari baithne par swipe karein.');
+    } else if (phase === 'to_drop' && targetReq) {
+      focusDriverTripOnMap(targetReq, 'to_drop');
+    }
   };
 
   const handleDriverDecline = (reqId: string) => {
@@ -1544,24 +1757,143 @@ export default function App() {
   const handleCompleteDriverTrip = (reqId: string) => {
     const trip = driverRequests.find((r) => r.id === reqId);
     if (!trip) return;
-    const earning = trip.myBidFare ?? trip.offeredFare;
-    setDriverEarnings((e) => e + earning);
+
+    const nowTs = Date.now();
+    const grossFare = trip.myBidFare ?? trip.offeredFare;
+    const autoOn = adminSettings.autoDeductCommission !== false;
+    const commissionPct = Math.max(0, Math.min(50, adminSettings.commissionPct));
+    const praPct = Math.max(0, Math.min(30, adminSettings.praTaxPct));
+    const whtPct = Math.max(0, Math.min(20, adminSettings.whtTaxPct));
+    const fedPct = Math.max(0, Math.min(20, adminSettings.fedTaxPct));
+
+    // 1. Company Commission Khata (completely separate from tax!)
+    const alreadyDeductedFee = trip.commissionDeducted ?? 0;
+    const companyCommission =
+      alreadyDeductedFee > 0
+        ? alreadyDeductedFee
+        : autoOn && commissionPct > 0
+        ? Math.round((grossFare * commissionPct) / 100)
+        : 0;
+    const extraCompanyCut = Math.max(0, companyCommission - alreadyDeductedFee);
+
+    // 2. Government Tax Khata (completely separate ledger from Company!)
+    const praTaxAmount = Math.round((grossFare * praPct) / 100);
+    const whtTaxAmount = Math.round((grossFare * whtPct) / 100);
+    const fedTaxAmount = Math.round((grossFare * fedPct) / 100);
+    const totalGovtTax = praTaxAmount + whtTaxAmount + fedTaxAmount;
+
+    // 3. Driver Net Earning after both auto-cuts
+    const driverNetEarning = Math.max(0, grossFare - companyCommission - totalGovtTax);
+
+    const nextCompanyTotal = companyBalance + extraCompanyCut;
+    const nextGovTaxTotal = govTaxBalance + totalGovtTax;
+    const routeTitle = `${trip.pickupName} → ${trip.dropName}`;
+
+    if (extraCompanyCut > 0) {
+      setCompanyBalance(nextCompanyTotal);
+      setCompanyLedger((prev) => [
+        {
+          id: `cl_comp_${nowTs}`,
+          title: routeTitle,
+          driverName: driverProfile.fullName || 'Driver',
+          grossFare,
+          commissionPct,
+          commissionAmount: extraCompanyCut,
+          source: 'city_ride',
+          date: 'Today',
+          timestamp: nowTs,
+        },
+        ...prev,
+      ]);
+      if (auth.currentUser) {
+        recordCloudCommissionEntry({
+          driverName: driverProfile.fullName || 'Driver',
+          title: routeTitle,
+          grossFare,
+          commissionPct,
+          commissionAmount: extraCompanyCut,
+          source: 'city_ride',
+        }).catch(() => {});
+      }
+    }
+
+    if (totalGovtTax > 0) {
+      setGovTaxBalance(nextGovTaxTotal);
+      setGovTaxLedger((prev) => [
+        {
+          id: `gt_${nowTs}`,
+          title: routeTitle,
+          driverName: driverProfile.fullName || 'Driver',
+          grossFare,
+          praTaxPct: praPct,
+          praTaxAmount,
+          whtTaxPct: whtPct,
+          whtTaxAmount,
+          fedTaxPct: fedPct,
+          fedTaxAmount,
+          totalTaxAmount: totalGovtTax,
+          source: 'city_ride',
+          date: 'Today',
+          timestamp: nowTs,
+        },
+        ...prev,
+      ]);
+    }
+
+    setDriverEarnings((e) => e + driverNetEarning);
     setDriverTrips((t) => t + 1);
-    setWalletBalance((w) => w + earning);
-    setTransactions((txs) => [
+    // Add net earning to wallet (and deduct separate tax if fee was already taken earlier)
+    setWalletBalance((w) => Math.max(0, w + driverNetEarning));
+
+    const newTxns: WalletTransaction[] = [
       {
-        id: `tx_drv_${Date.now()}`,
-        title: `Driver Trip · ${trip.pickupName} to ${trip.dropName}`,
+        id: `tx_drv_${nowTs}`,
+        title: `Driver Net Earning · ${routeTitle}`,
         date: 'Today',
-        amount: earning,
+        amount: driverNetEarning,
         type: 'driver_earning',
       },
-      ...txs,
-    ]);
+    ];
+    if (totalGovtTax > 0) {
+      newTxns.push({
+        id: `tx_tax_${nowTs}`,
+        title: `Govt Tax Khata (PRA/WHT) · ${routeTitle}`,
+        date: 'Today',
+        amount: -totalGovtTax,
+        type: 'ride',
+      });
+    }
+    setTransactions((txs) => [...newTxns, ...txs]);
+
     setDriverRequests((prev) => prev.filter((r) => r.id !== reqId));
+
+    // Immediately show Payment & Auto-Cut Settlement Screen!
+    setSettlementReceipt({
+      rideId: trip.id,
+      riderName: trip.riderName,
+      pickupName: trip.pickupName,
+      dropName: trip.dropName,
+      distanceKm: trip.distanceKm,
+      paymentMethod: trip.paymentMethod,
+      grossFare,
+      companyCommissionPct: commissionPct,
+      companyCommission,
+      praTaxPct: praPct,
+      praTaxAmount,
+      whtTaxPct: whtPct,
+      whtTaxAmount,
+      fedTaxPct: fedPct,
+      fedTaxAmount,
+      totalGovtTax,
+      driverNetEarning,
+      companyKhataTotal: nextCompanyTotal,
+      govTaxKhataTotal: nextGovTaxTotal,
+      completedAt: nowTs,
+    });
+
     if (auth.currentUser) {
       recordCloudRide({
-        id: `drv_${Date.now()}`,
+        id: `drv_${nowTs}`,
         vehicleId: trip.vehicleId,
         cityId,
         pickupName: trip.pickupName,
@@ -1569,43 +1901,25 @@ export default function App() {
         pickupId: 'drv',
         dropId: 'drv',
         distanceKm: trip.distanceKm,
-        agreedFare: earning,
+        agreedFare: grossFare,
         offeredFare: trip.offeredFare,
         paymentMethod: trip.paymentMethod,
         driverName: driverProfile.fullName || 'Driver',
         driverAvatar: '',
         vehicleModel: driverProfile.vehicleModel,
-        completedAt: Date.now(),
+        completedAt: nowTs,
         status: 'completed',
       }).catch(() => {});
     }
+
     showNotice(
-      trip.commissionDeducted && trip.commissionDeducted > 0
-        ? `Trip completed · ${formatINR(earning)} credited (Company fee ${formatINR(trip.commissionDeducted)} already paid)`
-        : `Trip completed · ${formatINR(earning)} added to wallet`
+      `Ride complete! Company ${formatINR(companyCommission)} & Govt Tax ${formatINR(totalGovtTax)} alag khate mein cut gaye.`
     );
   };
 
   const handleRefreshDriverRequests = () => {
-    const extra: DriverRequestItem = {
-      id: `req_${Date.now()}`,
-      riderName: 'Zainab Ali',
-      riderRating: 4.91,
-      riderTrips: 34,
-      vehicleId: 'mini',
-      pickupName: city.locations[0]?.name ?? 'City Center',
-      dropName: city.locations[2]?.name ?? 'Main Market',
-      distanceKm: 9.2,
-      pickupAwayKm: 1.1,
-      offeredFare: 440,
-      recommendedFare: 470,
-      paymentMethod: 'cash',
-      note: 'Waiting near main entrance',
-      status: 'open',
-      createdAt: Date.now(),
-    };
-    setDriverRequests((prev) => [extra, ...prev.filter((r) => r.status !== 'declined')]);
-    showNotice('New ride requests loaded');
+    setDriverRequests((prev) => prev.filter((r) => r.status !== 'declined'));
+    showNotice('Live requests refreshed — waiting for real passenger bookings');
   };
 
   const handleRebookRide = (ride: CompletedRide) => {
@@ -1701,7 +2015,7 @@ export default function App() {
       },
       ...txs,
     ]);
-    showNotice(`Added ${formatINR(amount)} to Arifwala Wallet`);
+    showNotice(`Added ${formatINR(amount)} to Pakistan Ride Wallet`);
   };
 
   const handleWithdrawWallet = (amount: number, methodLabel: string) => {
@@ -1740,7 +2054,7 @@ export default function App() {
 
   return (
     <APIProvider apiKey={MAPS_API_KEY} language="en">
-      <div className="flex min-h-screen flex-col bg-[#F4F6F8] text-slate-900 lg:h-screen lg:overflow-hidden">
+      <div className="flex min-h-screen flex-col bg-[#F4F6F8] text-slate-900 transition-colors dark:bg-black dark:text-neutral-100 lg:h-screen lg:overflow-hidden">
         {quotaExceeded && (
           <div className="sticky top-0 z-50 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-center text-xs text-amber-900 shadow-sm md:text-sm">
             <span>
@@ -1758,13 +2072,156 @@ export default function App() {
           </div>
         )}
 
-        <TopBar
-          activeSection={activeSection}
-          onSelectSection={handleSelectSection}
-          onPrimaryAction={handlePrimaryHeaderAction}
-          hasActiveRide={Boolean(activeRide)}
-          isDriverOnline={isDriverOnline}
-        />
+        {activeSection === 'admin' ? (
+          <div className="flex-1 overflow-y-auto">
+            <AdminLedgerPanel
+              firebaseUser={firebaseUser}
+              authReady={authReady}
+              settings={adminSettings}
+              onUpdateSettings={setAdminSettings}
+              rides={rideHistory}
+              driverEarnings={driverEarnings}
+              driverTrips={driverTrips}
+              walletBalance={walletBalance}
+              companyBalance={companyBalance}
+              companyLedger={companyLedger}
+              govTaxBalance={govTaxBalance}
+              govTaxLedger={govTaxLedger}
+              driverProfile={driverProfile}
+              onUpdateDriverProfile={(next) => {
+                setDriverProfile(next);
+                if (auth.currentUser) {
+                  syncDriverProfileToCloud(next).catch(() => {});
+                }
+              }}
+              customerProfile={customerProfile}
+              onUpdateCustomerProfile={setCustomerProfile}
+              onBack={() =>
+                handleSelectSection(previousSection === 'admin' ? 'ride' : previousSection)
+              }
+              onNotify={showNotice}
+            />
+          </div>
+        ) : (
+          <>
+            <TopBar
+              activeSection={activeSection}
+              onSelectSection={handleSelectSection}
+              onOpenDrawer={() => setIsDrawerOpen(true)}
+              onPrimaryAction={handlePrimaryHeaderAction}
+              hasActiveRide={Boolean(activeRide)}
+              isDriverOnline={isDriverOnline}
+            />
+
+            {activeSection === 'driver' ? (
+              <DriverSideDrawer
+                open={isDrawerOpen}
+                onClose={() => setIsDrawerOpen(false)}
+                activeView={driverSubView}
+                activeHub={driverHubOpen}
+                activePayment={driverPaymentOpen}
+                onSelectView={(view) => {
+                  setDriverHubOpen(null);
+                  setDriverPaymentOpen(null);
+                  setDriverSubView(view);
+                }}
+                onOpenHub={(tab) => {
+                  setDriverPaymentOpen(null);
+                  setDriverHubOpen(tab);
+                }}
+                onOpenPayment={(method) => {
+                  setDriverHubOpen(null);
+                  setDriverPaymentOpen(method);
+                }}
+                onOpenFreight={() => {
+                  setDriverHubOpen(null);
+                  setDriverPaymentOpen(null);
+                  setDriverSubView('home');
+                  handleSelectSection('freight');
+                }}
+                onSwitchToPassenger={() => {
+                  setDriverHubOpen(null);
+                  setDriverPaymentOpen(null);
+                  setDriverSubView('home');
+                  handleBackFromDriver();
+                }}
+                isOnline={isDriverOnline}
+                onToggleOnline={() => setIsDriverOnline((v) => !v)}
+                driverProfile={driverProfile}
+                paymentAccounts={{
+                  ...DEFAULT_DRIVER_PAYMENT_ACCOUNTS,
+                  ...(driverProfile.paymentAccounts ?? {}),
+                }}
+                selectedCitiesCount={
+                  driverProfile.intercityCities?.length
+                    ? Math.min(5, driverProfile.intercityCities.length)
+                    : 5
+                }
+                walletBalance={walletBalance}
+                onRefreshRequests={handleRefreshDriverRequests}
+                liveTracking={liveTracking}
+                onStartLiveGps={handleStartLiveGps}
+                onStopLiveGps={handleStopLiveGps}
+                themeMode={driverThemeMode}
+                resolvedDark={isDriverDarkActive}
+                onChangeThemeMode={setDriverThemeMode}
+                currentCityLabel={selectedAreaLabel || driverProfile.city || city.name}
+                onOpenCityMenu={() => {
+                  setCityMenuMode('city');
+                  setShowCityMenu(true);
+                }}
+                onNotify={showNotice}
+              />
+            ) : (
+              <CustomerSideDrawer
+                open={isDrawerOpen}
+                onClose={() => setIsDrawerOpen(false)}
+                activeSection={activeSection}
+                onSelectSection={(sec) => {
+                  setShowCustomerSignUp(false);
+                  handleSelectSection(sec);
+                }}
+                onOpenWallet={() => {
+                  setShowCustomerSignUp(false);
+                  setHistoryTab('wallet');
+                  handleSelectSection('history');
+                }}
+                onOpenCustomerSignUp={() => {
+                  if (activeSection === 'history') {
+                    handleSelectSection('ride');
+                  }
+                  setShowCustomerSignUp(true);
+                }}
+                onSwitchToDriverMode={() => {
+                  setShowCustomerSignUp(false);
+                  setDriverSubView('home');
+                  setDriverHubOpen(null);
+                  setDriverPaymentOpen(null);
+                  handleSelectSection('driver');
+                }}
+                customerProfile={customerProfile}
+                walletBalance={walletBalance}
+                rideTier={rideTier}
+                onChangeRideTier={(tier) => {
+                  setRideTier(tier);
+                  if (activeSection === 'ride') {
+                    setVehicleId(tier === 'economy' ? 'mini' : 'sedan');
+                  }
+                }}
+                locationLabel={pickup.name}
+                currentCityLabel={selectedAreaLabel || city.name}
+                onOpenCityMenu={() => {
+                  setCityMenuMode('city');
+                  setShowCityMenu(true);
+                }}
+                onOpenAccountTab={(tab) => {
+                  setShowCustomerSignUp(false);
+                  setAccountTabOpen(tab);
+                }}
+                userCoords={userLocation ?? { lat: pickup.lat, lng: pickup.lng }}
+                onNotify={showNotice}
+              />
+            )}
 
         {bannerNotice && (
           <div
@@ -1775,7 +2232,146 @@ export default function App() {
           </div>
         )}
 
-        <main className="flex flex-1 flex-col pb-16 md:pb-0 lg:grid lg:grid-cols-[440px_1fr] lg:overflow-hidden">
+        {showOnboarding && (
+          <OnboardingFlow
+            mode={showOnboarding}
+            initialLanguage={appLanguage}
+            onCancel={() => setShowOnboarding(null)}
+            onNotify={showNotice}
+            onComplete={(res) => {
+              setAppLanguage(res.language);
+              if (showOnboarding === 'customer') {
+                setCustomerProfile((prev) => ({
+                  ...prev,
+                  fullName: `${res.firstName} ${res.lastName}`.trim() || prev.fullName,
+                  phone: res.phone || prev.phone,
+                  email: res.email || prev.email,
+                  photoDataUrl: res.photoDataUrl || prev.photoDataUrl,
+                }));
+              } else {
+                setDriverProfile((prev) => ({
+                  ...prev,
+                  phone: res.phone || prev.phone,
+                }));
+              }
+              setShowOnboarding(null);
+              showNotice('Welcome to Arifwala PK!');
+            }}
+          />
+        )}
+
+        {settlementReceipt && (
+          <DriverSettlementModal
+            receipt={settlementReceipt}
+            paymentAccounts={{
+              ...DEFAULT_DRIVER_PAYMENT_ACCOUNTS,
+              ...(driverProfile.paymentAccounts ?? {}),
+            }}
+            onConfirmPaid={() => {
+              setSettlementReceipt(null);
+              showNotice('Payment confirmed — ready for next ride!');
+            }}
+          />
+        )}
+
+        <PakistanCitiesModal
+          open={showCityMenu}
+          onClose={() => setShowCityMenu(false)}
+          title={
+            cityMenuMode === 'drop'
+              ? 'Select Destination (City, Gaon & Area)'
+              : 'Pakistan Cities, Gaon & Areas'
+          }
+          currentCityLabel={selectedAreaLabel || (activeSection === 'driver' ? driverProfile.city : city.name) || city.name}
+          isDriverMode={activeSection === 'driver'}
+          onViewAllPakistan={() => {
+            setActivePresetId('pakistan');
+            setSelectedAreaLabel('All Pakistan');
+            setFollowDevice(false);
+            setFocusCamera({
+              center: { lat: 30.3753, lng: 69.3451 },
+              zoom: 6,
+              key: `all_pk_${Date.now()}`,
+            });
+            showNotice('All Pakistan Map View');
+          }}
+          onSelectEntry={(entry: PakistanLocationEntry) => {
+            const locObj: CityLocation = {
+              id: `pk_${entry.id}`,
+              name: entry.name,
+              area: `${entry.province}${entry.note ? ` · ${entry.note}` : ''}`,
+              lat: entry.lat,
+              lng: entry.lng,
+            };
+            if (cityMenuMode === 'drop') {
+              setCustomIntercityDrop(locObj);
+              setActivePresetId('pakistan');
+              setFocusCamera({
+                center: { lat: entry.lat, lng: entry.lng },
+                zoom: 12,
+                key: `pk_drop_${entry.id}_${Date.now()}`,
+              });
+              showNotice(`Destination set: ${entry.name}`);
+              return;
+            }
+            setSelectedAreaLabel(entry.name);
+            setFollowDevice(false);
+            if (entry.presetId) {
+              setActivePresetId(entry.presetId);
+            } else {
+              setActivePresetId('pakistan');
+            }
+            if (entry.cityId && CITIES[entry.cityId]) {
+              const nextCity = CITIES[entry.cityId];
+              setCityId(entry.cityId);
+              setPickup(nextCity.locations[0]);
+              setDrop(nextCity.locations[Math.min(1, nextCity.locations.length - 1)]);
+              setIntercityDestId(nextCity.intercityDestinations[0].id);
+            } else {
+              setPickup(locObj);
+              const matchedCity = findNearestCity({ lat: entry.lat, lng: entry.lng }, CITIES);
+              setCityId(matchedCity.cityId);
+            }
+            if (activeSection === 'driver') {
+              setDriverProfile((prev) => ({ ...prev, city: entry.name }));
+            }
+            setFocusCamera({
+              center: { lat: entry.lat, lng: entry.lng },
+              zoom: 12,
+              key: `pk_entry_${entry.id}_${Date.now()}`,
+            });
+            showNotice(`Location set: ${entry.name}, ${entry.province}`);
+          }}
+          onSelectExactPlace={(place: CityLocation) => {
+            if (cityMenuMode === 'drop') {
+              setCustomIntercityDrop(place);
+              setActivePresetId('pakistan');
+              setFocusCamera({
+                center: { lat: place.lat, lng: place.lng },
+                zoom: 15,
+                key: `pk_exact_drop_${Date.now()}`,
+              });
+              showNotice(`Destination set: ${place.name}`);
+              return;
+            }
+            setSelectedAreaLabel(place.name);
+            setFollowDevice(false);
+            setPickup(place);
+            const matchedCity = findNearestCity({ lat: place.lat, lng: place.lng }, CITIES);
+            setCityId(matchedCity.cityId);
+            if (activeSection === 'driver') {
+              setDriverProfile((prev) => ({ ...prev, city: place.name }));
+            }
+            setFocusCamera({
+              center: { lat: place.lat, lng: place.lng },
+              zoom: 15,
+              key: `pk_exact_${Date.now()}`,
+            });
+            showNotice(`Selected: ${place.name}`);
+          }}
+        />
+
+        <main className="flex flex-1 flex-col lg:grid lg:grid-cols-[440px_1fr] lg:overflow-hidden">
           <section
             aria-label="Interactive world map"
             className="order-1 h-[44vh] min-h-[320px] w-full border-b border-slate-200 lg:order-2 lg:h-full lg:border-b-0 lg:border-l"
@@ -1819,9 +2415,54 @@ export default function App() {
 
           <section
             aria-label="Booking controls"
-            className="panel-scroll order-2 flex-1 overflow-y-auto bg-[#F4F6F8] p-4 lg:order-1 lg:h-full lg:p-5"
+            className="panel-scroll order-2 flex-1 overflow-y-auto bg-[#F4F6F8] p-4 transition-colors dark:bg-black lg:order-1 lg:h-full lg:p-5"
           >
-            {showCustomerSignUp ? (
+            {!isOnline ? (
+              <NoInternetScreen onRetry={() => window.location.reload()} />
+            ) : accountTabOpen ? (
+              <CustomerAccountScreens
+                initialTab={accountTabOpen}
+                profile={customerProfile}
+                savedPlaces={savedPlaces}
+                language={appLanguage}
+                darkMode={customerDarkMode}
+                notifPrefs={notifPrefs}
+                onUpdateProfile={setCustomerProfile}
+                onChangeLanguage={setAppLanguage}
+                onToggleDarkMode={() => setCustomerDarkMode((v) => !v)}
+                onUpdateNotifPrefs={setNotifPrefs}
+                onAddSavedPlace={(label, name, area) => {
+                  const newPlace: SavedPlace = {
+                    id: `sp_${Date.now()}`,
+                    label,
+                    locationId: `loc_${Date.now()}`,
+                    cityId,
+                    locationName: name,
+                    area,
+                    lat: pickup.lat,
+                    lng: pickup.lng,
+                  };
+                  setSavedPlaces((prev) => [newPlace, ...prev]);
+                }}
+                onDeleteSavedPlace={(id) =>
+                  setSavedPlaces((prev) => prev.filter((p) => p.id !== id))
+                }
+                onDeleteAccount={() => {
+                  setCustomerProfile(DEFAULT_CUSTOMER_PROFILE);
+                  setSavedPlaces([]);
+                  setRideHistory([]);
+                  setAccountTabOpen(null);
+                  setShowOnboarding('customer');
+                  showNotice('Account cleared');
+                }}
+                onLogOut={() => {
+                  setAccountTabOpen(null);
+                  setShowOnboarding('customer');
+                }}
+                onBack={() => setAccountTabOpen(null)}
+                onNotify={showNotice}
+              />
+            ) : showCustomerSignUp ? (
               <CustomerSignUpPanel
                 profile={customerProfile}
                 onUpdateProfile={(next) => {
@@ -1833,32 +2474,6 @@ export default function App() {
                 onBack={() => setShowCustomerSignUp(false)}
                 onNotify={showNotice}
               />
-            ) : activeSection === 'admin' ? (
-              <AdminLedgerPanel
-                firebaseUser={firebaseUser}
-                authReady={authReady}
-                settings={adminSettings}
-                onUpdateSettings={setAdminSettings}
-                rides={rideHistory}
-                driverEarnings={driverEarnings}
-                driverTrips={driverTrips}
-                walletBalance={walletBalance}
-                companyBalance={companyBalance}
-                companyLedger={companyLedger}
-                driverProfile={driverProfile}
-                onUpdateDriverProfile={(next) => {
-                  setDriverProfile(next);
-                  if (auth.currentUser) {
-                    syncDriverProfileToCloud(next).catch(() => {});
-                  }
-                }}
-                customerProfile={customerProfile}
-                onUpdateCustomerProfile={setCustomerProfile}
-                onBack={() =>
-                  handleSelectSection(previousSection === 'admin' ? 'ride' : previousSection)
-                }
-                onNotify={showNotice}
-              />
             ) : activeSection === 'driver' ? (
               <DriverModePanel
                 isOnline={isDriverOnline}
@@ -1868,10 +2483,15 @@ export default function App() {
                 todayEarnings={driverEarnings}
                 todayTrips={driverTrips}
                 walletBalance={walletBalance}
-                commissionPct={adminSettings.commissionPct}
-                autoDeductCommission={adminSettings.autoDeductCommission !== false}
                 companyBalance={companyBalance}
-                onToggleAutoCommission={handleToggleAutoCommission}
+                govTaxBalance={govTaxBalance}
+                commissionPct={adminSettings.commissionPct}
+                totalTaxPct={
+                  Math.max(0, adminSettings.praTaxPct) +
+                  Math.max(0, adminSettings.whtTaxPct) +
+                  Math.max(0, adminSettings.fedTaxPct)
+                }
+                autoDeductCommission={adminSettings.autoDeductCommission !== false}
                 transactions={transactions}
                 driverProfile={driverProfile}
                 onUpdateDriverProfile={(next) => {
@@ -1883,13 +2503,20 @@ export default function App() {
                 onClaimFare={handleDriverClaimFare}
                 onAcceptIntercityLead={handleAcceptIntercityLead}
                 onDeclineRequest={handleDriverDecline}
+                onAdvanceTripPhase={handleAdvanceDriverTripPhase}
+                onNavigateMapToStop={focusDriverTripOnMap}
                 onCompleteDriverTrip={handleCompleteDriverTrip}
                 onRefreshRequests={handleRefreshDriverRequests}
-                onSwitchToPassenger={handleBackFromDriver}
-                onNavigateSection={handleSelectSection}
                 onTopUpWallet={handleTopUpWallet}
                 onWithdrawWallet={handleWithdrawWallet}
                 onNotify={showNotice}
+                activeView={driverSubView}
+                onChangeView={setDriverSubView}
+                hubOpen={driverHubOpen}
+                onChangeHubOpen={setDriverHubOpen}
+                paymentOpen={driverPaymentOpen}
+                onChangePaymentOpen={setDriverPaymentOpen}
+                onOpenDriverMenu={() => setIsDrawerOpen(true)}
               />
             ) : activeSection === 'history' ? (
               <div className="space-y-4">
@@ -1992,13 +2619,19 @@ export default function App() {
                 </div>
 
                 {driverOffers.length === 0 ? (
-                  <div className="flex flex-col items-center rounded-2xl border border-slate-200 bg-white px-5 py-10 text-center">
-                    <Loader2 className="h-6 w-6 animate-spin text-slate-900" />
-                    <p className="mt-3 text-sm font-semibold text-slate-900">
-                      Sending your {formatINR(offeredFare)} offer to nearby drivers
+                  <div className="flex flex-col items-center rounded-2xl border border-slate-200 bg-white px-5 py-10 text-center dark:border-neutral-800 dark:bg-neutral-900">
+                    <div className="relative flex h-20 w-20 items-center justify-center">
+                      <span className="absolute inset-0 animate-ping rounded-full bg-[#A7F432]/30" />
+                      <span className="absolute inset-2.5 animate-pulse rounded-full bg-[#A7F432]/40" />
+                      <span className="relative flex h-11 w-11 items-center justify-center rounded-full bg-slate-900 text-[#A7F432]">
+                        <Loader2 className="h-5 w-5 animate-spin" />
+                      </span>
+                    </div>
+                    <p className="mt-4 text-sm font-bold text-slate-900 dark:text-white">
+                      Looking for drivers ({formatINR(offeredFare)})
                     </p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Incoming bids and counter-offers will appear here in seconds.
+                    <p className="mt-1 text-xs text-slate-500 dark:text-neutral-400">
+                      Jab koi real online driver bid karega to uski offer yahan show hogi.
                     </p>
                   </div>
                 ) : (
@@ -2024,61 +2657,7 @@ export default function App() {
               </div>
             ) : (
               <div className="space-y-4">
-                {/* Passenger / Customer Sign Up / Driver Mode Quick Arrow Switch Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    {activeSection !== 'ride' && (
-                      <button
-                        type="button"
-                        onClick={() => handleSelectSection('ride')}
-                        aria-label="Back to City Ride"
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-900 shadow-sm transition-colors hover:bg-slate-900 hover:text-[#A7F432] cursor-pointer"
-                      >
-                        <ArrowLeft className="h-4 w-4" strokeWidth={2.5} />
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setShowCustomerSignUp(true)}
-                      className="inline-flex min-h-[36px] items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-900 shadow-sm transition-colors hover:border-slate-900 cursor-pointer"
-                    >
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100">
-                        {customerProfile.photoDataUrl ? (
-                          <img
-                            src={customerProfile.photoDataUrl}
-                            alt={customerProfile.fullName || 'Customer'}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <User className="h-3.5 w-3.5 text-slate-600" />
-                        )}
-                      </span>
-                      <span className="whitespace-nowrap">
-                        {customerProfile.status === 'verified'
-                          ? customerProfile.fullName.split(' ')[0] || 'Verified'
-                          : customerProfile.status === 'pending_approval' ||
-                            customerProfile.status === 'otp_sent'
-                          ? 'Verify OTP'
-                          : 'Sign Up'}
-                      </span>
-                      {customerProfile.status === 'verified' && (
-                        <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                      )}
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleSelectSection('driver')}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow-sm transition-colors hover:bg-slate-900 hover:text-[#A7F432] cursor-pointer"
-                  >
-                    Driver Mode
-                    <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.5} />
-                  </button>
-                </div>
-
-                <div className="px-0.5">
+                <div className="px-0.5 pt-1">
                   <h1
                     className="font-display text-2xl font-extrabold tracking-tight text-slate-900"
                     style={{ textWrap: 'balance' }}
@@ -2091,10 +2670,10 @@ export default function App() {
                   </h1>
                   <p className="mt-1 text-xs leading-relaxed text-slate-500">
                     {activeSection === 'freight'
-                      ? 'Suzuki pickups and mini trucks with load bidding and optional helpers.'
+                      ? 'Suzuki pickups and mini trucks across Pakistan with load bidding and optional helpers.'
                       : activeSection === 'intercity'
-                      ? 'Offer your motorway outstation fare directly to verified cab drivers.'
-                      : 'Auto-locates your device online in Pakistan or search any place worldwide.'}
+                      ? 'Travel between any cities in Pakistan — offer your motorway fare directly to verified drivers.'
+                      : 'Serving all of Pakistan — from Karachi & Gwadar to Lahore, Islamabad, Peshawar, Quetta & Gilgit.'}
                   </p>
                 </div>
 
@@ -2136,7 +2715,7 @@ export default function App() {
                     <div className="flex-1 space-y-2.5">
                       <PlaceSearchInput
                         id="pickup-search"
-                        label="Pickup location (GPS or worldwide search)"
+                        label="Pickup location (anywhere in Pakistan)"
                         value={pickup}
                         quickLocations={city.locations}
                         onFocusField={() => setSelectionTarget('pickup')}
@@ -2149,32 +2728,43 @@ export default function App() {
                       {activeSection !== 'intercity' ? (
                         <PlaceSearchInput
                           id="drop-search"
-                          label="Drop-off destination (worldwide)"
+                          label="Drop-off destination (anywhere in Pakistan)"
                           value={drop}
                           quickLocations={city.locations}
                           onFocusField={() => setSelectionTarget('drop')}
                           onSelect={(loc) => setDrop(loc)}
                         />
                       ) : (
-                        <div>
-                          <label
-                            htmlFor="intercity-dest"
-                            className="block text-[11px] font-medium text-slate-500"
+                        <div className="space-y-2">
+                          <PlaceSearchInput
+                            id="intercity-dest-search"
+                            label="Destination city (any city or town in Pakistan)"
+                            value={effectiveDrop}
+                            placeholder="e.g. Karachi, Lahore, Islamabad, Quetta, Skardu…"
+                            quickLocations={city.intercityDestinations.map((d) => ({
+                              id: d.id,
+                              name: d.name,
+                              area: `${d.state} · ${d.distanceKm} km`,
+                              lat: d.lat,
+                              lng: d.lng,
+                            }))}
+                            onFocusField={() => setSelectionTarget('drop')}
+                            onSelect={(loc) => {
+                              setCustomIntercityDrop(loc);
+                              setActivePresetId('pakistan');
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCityMenuMode('drop');
+                              setShowCityMenu(true);
+                            }}
+                            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-bold text-slate-700 transition-colors hover:border-[#01411C] hover:text-[#01411C] cursor-pointer"
                           >
-                            Destination city
-                          </label>
-                          <select
-                            id="intercity-dest"
-                            value={intercityDestId}
-                            onChange={(e) => setIntercityDestId(e.target.value)}
-                            className="mt-0.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-900 outline-none focus:border-slate-900 focus:bg-white"
-                          >
-                            {city.intercityDestinations.map((dest) => (
-                              <option key={dest.id} value={dest.id}>
-                                {dest.name} — {dest.state} ({dest.distanceKm} km)
-                              </option>
-                            ))}
-                          </select>
+                            <MapPin className="h-3.5 w-3.5 text-[#01411C]" />
+                            <span>Browse all Pakistan cities, gaon &amp; areas</span>
+                          </button>
                         </div>
                       )}
                     </div>
@@ -2200,14 +2790,13 @@ export default function App() {
                         ? selectedIntercity.durationHrs
                         : `${durationMin} min`}
                     </span>
-                    <span>Fair est. {formatINR(recommendedFare)}</span>
+                    <span className="text-slate-600 font-semibold">Offer Any Fare</span>
                   </div>
                 </div>
 
                 {activeSection === 'ride' && (
                   <div className="grid grid-cols-2 gap-2">
                     {cityVehicles.map((v) => {
-                      const est = calculateRecommendedFare({ vehicleId: v.id, distanceKm });
                       const active = effectiveVehicleId === v.id;
                       return (
                         <button
@@ -2230,161 +2819,19 @@ export default function App() {
                             >
                               {getVehicleIcon(v.id)}
                             </span>
-                            <span className="font-mono text-sm font-bold tabular-nums text-slate-900">
-                              {formatINR(est)}
+                            <span className="text-[11px] font-semibold text-slate-500">
+                              {v.seats}
                             </span>
                           </div>
                           <div className="mt-2.5 font-display text-sm font-bold text-slate-900">
                             {v.name}
                           </div>
                           <div className="text-[11px] text-slate-500">
-                            {v.etaBaseMin} min · {v.seats}
+                            {v.etaBaseMin} min away
                           </div>
                         </button>
                       );
                     })}
-                  </div>
-                )}
-
-                {activeSection === 'intercity' && (
-                  <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
-                    <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
-                      <button
-                        type="button"
-                        onClick={() => setIsRoundTrip(false)}
-                        className={`min-h-[38px] rounded-lg text-xs font-semibold cursor-pointer ${
-                          !isRoundTrip ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
-                        }`}
-                      >
-                        One-way
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setIsRoundTrip(true)}
-                        className={`min-h-[38px] rounded-lg text-xs font-semibold cursor-pointer ${
-                          isRoundTrip ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
-                        }`}
-                      >
-                        Round trip
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div>
-                        <label
-                          htmlFor="travel-date"
-                          className="block text-[11px] font-medium text-slate-500"
-                        >
-                          Departure date
-                        </label>
-                        <input
-                          id="travel-date"
-                          type="date"
-                          value={travelDate}
-                          onChange={(e) => setTravelDate(e.target.value)}
-                          className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-900 outline-none focus:border-slate-900"
-                        />
-                      </div>
-                      <div>
-                        <span className="block text-[11px] font-medium text-slate-500">
-                          Passengers
-                        </span>
-                        <div className="mt-1 flex h-10 items-center justify-between rounded-xl border border-slate-200 px-2">
-                          <button
-                            type="button"
-                            onClick={() => setPassengers((p) => Math.max(1, p - 1))}
-                            className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 cursor-pointer"
-                            aria-label="Decrease passengers"
-                          >
-                            <Minus className="h-3.5 w-3.5" />
-                          </button>
-                          <span className="inline-flex items-center gap-1 font-mono text-xs font-bold tabular-nums">
-                            <Users className="h-3.5 w-3.5 text-slate-500" />
-                            {passengers}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setPassengers((p) => Math.min(6, p + 1))}
-                            className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 cursor-pointer"
-                            aria-label="Increase passengers"
-                          >
-                            <Plus className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {activeSection === 'freight' && (
-                  <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
-                    <div>
-                      <label
-                        htmlFor="cargo-type"
-                        className="block text-[11px] font-medium text-slate-500"
-                      >
-                        What are you transporting?
-                      </label>
-                      <select
-                        id="cargo-type"
-                        value={cargoType}
-                        onChange={(e) => setCargoType(e.target.value)}
-                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-900 outline-none focus:border-slate-900"
-                      >
-                        {CARGO_TYPES.map((t) => (
-                          <option key={t} value={t}>
-                            {t}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium text-slate-600">Approx. load weight</span>
-                        <span className="font-mono font-bold tabular-nums text-slate-900">
-                          {cargoWeightKg} kg
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={50}
-                        max={1200}
-                        step={50}
-                        value={cargoWeightKg}
-                        onChange={(e) => setCargoWeightKg(Number(e.target.value))}
-                        className="fare-slider mt-2"
-                      />
-                    </div>
-
-                    <div className="flex items-center justify-between border-t border-slate-100 pt-2.5">
-                      <div>
-                        <div className="text-xs font-semibold text-slate-900">
-                          Loading helpers
-                        </div>
-                        <div className="text-[11px] text-slate-500">+Rs. 650 per helper</div>
-                      </div>
-                      <div className="flex items-center gap-2 rounded-xl border border-slate-200 px-1.5 py-1">
-                        <button
-                          type="button"
-                          onClick={() => setHelpersCount((h) => Math.max(0, h - 1))}
-                          className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 cursor-pointer"
-                          aria-label="Remove helper"
-                        >
-                          <Minus className="h-3.5 w-3.5" />
-                        </button>
-                        <span className="w-5 text-center font-mono text-xs font-bold tabular-nums">
-                          {helpersCount}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setHelpersCount((h) => Math.min(3, h + 1))}
-                          className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 cursor-pointer"
-                          aria-label="Add helper"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
                   </div>
                 )}
 
@@ -2393,16 +2840,8 @@ export default function App() {
                     <span className="font-display text-sm font-bold text-slate-900">
                       Offer your fare
                     </span>
-                    <span
-                      className={`text-[11px] font-semibold ${
-                        likelihood.tone === 'fast'
-                          ? 'text-emerald-700'
-                          : likelihood.tone === 'fair'
-                          ? 'text-amber-700'
-                          : 'text-red-600'
-                      }`}
-                    >
-                      {likelihood.label}
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      Apna Kiraya Khud Tay Karein
                     </span>
                   </div>
 
@@ -2410,7 +2849,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() =>
-                        setOfferedFare((f) => Math.max(minAllowedFare, f - fareStep))
+                        setOfferedFare((f) => Math.max(50, f - fareStep))
                       }
                       aria-label="Decrease fare offer"
                       className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-900 transition-colors hover:bg-slate-100 active:scale-95 cursor-pointer"
@@ -2424,8 +2863,7 @@ export default function App() {
                       </span>
                       <input
                         type="number"
-                        min={minAllowedFare}
-                        max={maxAllowedFare * 2}
+                        min={50}
                         step={10}
                         value={offeredFare}
                         onChange={(e) =>
@@ -2445,109 +2883,246 @@ export default function App() {
                       <Plus className="h-5 w-5" />
                     </button>
                   </div>
-
-                  <div className="mt-3.5">
-                    <input
-                      type="range"
-                      min={minAllowedFare}
-                      max={maxAllowedFare}
-                      step={10}
-                      value={Math.min(maxAllowedFare, Math.max(minAllowedFare, offeredFare))}
-                      onChange={(e) => setOfferedFare(Number(e.target.value))}
-                      className="fare-slider"
-                      aria-label="Adjust offered fare"
-                    />
-                    <div className="mt-1.5 text-[11px] text-slate-500">
-                      {likelihood.description}
-                    </div>
-                  </div>
-
-                  <div className="mt-3 grid grid-cols-3 gap-1.5">
-                    {[
-                      {
-                        label: '-15%',
-                        val: Math.max(
-                          minAllowedFare,
-                          Math.round((recommendedFare * 0.85) / 10) * 10
-                        ),
-                      },
-                      { label: 'Fair', val: recommendedFare },
-                      {
-                        label: '+10%',
-                        val: Math.round((recommendedFare * 1.1) / 10) * 10,
-                      },
-                    ].map((chip) => (
-                      <button
-                        key={chip.label}
-                        type="button"
-                        onClick={() => setOfferedFare(chip.val)}
-                        className={`min-h-[36px] rounded-lg border px-1.5 text-[11px] font-semibold tabular-nums transition-colors cursor-pointer ${
-                          offeredFare === chip.val
-                            ? 'border-slate-900 bg-slate-900 text-[#A7F432]'
-                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        {chip.label} · {formatINR(chip.val)}
-                      </button>
-                    ))}
-                  </div>
-
-                  <label className="mt-3 flex cursor-pointer items-center gap-2.5 border-t border-slate-100 pt-3 text-xs text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={autoAccept}
-                      onChange={(e) => setAutoAccept(e.target.checked)}
-                      className="h-4 w-4 rounded accent-slate-900"
-                    />
-                    <span>
-                      Auto-accept the nearest driver matching{' '}
-                      <strong className="font-mono">{formatINR(offeredFare)}</strong>
-                    </span>
-                  </label>
                 </div>
 
-                <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                      Payment Method
-                    </span>
-                    <span className="text-[11px] font-semibold text-slate-800">
+                {/* Quiet collapsible options bar */}
+                <button
+                  type="button"
+                  onClick={() => setShowBookingOptions((v) => !v)}
+                  aria-expanded={showBookingOptions}
+                  className="flex min-h-[46px] w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left text-xs transition-colors hover:border-slate-900 cursor-pointer"
+                >
+                  <span className="min-w-0 truncate text-slate-600">
+                    <span className="font-semibold text-slate-900">
                       {PAYMENT_OPTIONS.find((opt) => opt.id === paymentMethod)?.label ?? 'Cash'}
                     </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                    {PAYMENT_OPTIONS.map(({ id, label, Icon }) => {
-                      const selected = paymentMethod === id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => setPaymentMethod(id)}
-                          className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl border text-[11px] font-semibold transition-colors cursor-pointer ${
-                            selected
-                              ? 'border-slate-900 bg-slate-900 text-[#A7F432]'
-                              : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-400 hover:bg-white'
-                          }`}
-                        >
-                          <Icon className="h-3.5 w-3.5" />
-                          <span>{label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p className="text-[11px] text-slate-500">
-                    {PAYMENT_OPTIONS.find((opt) => opt.id === paymentMethod)?.hint ??
-                      'Select how you want to pay your driver.'}
-                  </p>
+                    <span aria-hidden="true"> · </span>
+                    <span className="capitalize">{rideTier}</span>
+                    {activeSection === 'intercity' && (
+                      <>
+                        <span aria-hidden="true"> · </span>
+                        <span>{isRoundTrip ? 'Round trip' : 'One-way'}</span>
+                        <span aria-hidden="true"> · </span>
+                        <span>{passengers} pass.</span>
+                      </>
+                    )}
+                    {activeSection === 'freight' && (
+                      <>
+                        <span aria-hidden="true"> · </span>
+                        <span>{cargoWeightKg} kg</span>
+                        <span aria-hidden="true"> · </span>
+                        <span>{helpersCount} helper{helpersCount === 1 ? '' : 's'}</span>
+                      </>
+                    )}
+                    {autoAccept && (
+                      <>
+                        <span aria-hidden="true"> · </span>
+                        <span>Auto-accept</span>
+                      </>
+                    )}
+                    {rideNote.trim() && (
+                      <>
+                        <span aria-hidden="true"> · </span>
+                        <span>Note added</span>
+                      </>
+                    )}
+                  </span>
+                  <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold text-slate-900 whitespace-nowrap">
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    {showBookingOptions ? 'Hide' : 'Settings'}
+                  </span>
+                </button>
 
-                  <input
-                    type="text"
-                    value={rideNote}
-                    onChange={(e) => setRideNote(e.target.value)}
-                    placeholder="Optional note for driver (e.g., Gate 2, extra bag)"
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 outline-none focus:border-slate-900 focus:bg-white"
-                  />
-                </div>
+                {showBookingOptions && (
+                  <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+                    {activeSection === 'intercity' && (
+                      <div className="space-y-3 border-b border-slate-100 pb-3">
+                        <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+                          <button
+                            type="button"
+                            onClick={() => setIsRoundTrip(false)}
+                            className={`min-h-[36px] rounded-lg text-xs font-semibold cursor-pointer ${
+                              !isRoundTrip ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                            }`}
+                          >
+                            One-way
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setIsRoundTrip(true)}
+                            className={`min-h-[36px] rounded-lg text-xs font-semibold cursor-pointer ${
+                              isRoundTrip ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                            }`}
+                          >
+                            Round trip
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <label
+                              htmlFor="travel-date"
+                              className="block text-[11px] font-medium text-slate-500"
+                            >
+                              Departure date
+                            </label>
+                            <input
+                              id="travel-date"
+                              type="date"
+                              value={travelDate}
+                              onChange={(e) => setTravelDate(e.target.value)}
+                              className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-900 outline-none focus:border-slate-900"
+                            />
+                          </div>
+                          <div>
+                            <span className="block text-[11px] font-medium text-slate-500">
+                              Passengers
+                            </span>
+                            <div className="mt-1 flex h-10 items-center justify-between rounded-xl border border-slate-200 px-2">
+                              <button
+                                type="button"
+                                onClick={() => setPassengers((p) => Math.max(1, p - 1))}
+                                className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 cursor-pointer"
+                                aria-label="Decrease passengers"
+                              >
+                                <Minus className="h-3.5 w-3.5" />
+                              </button>
+                              <span className="inline-flex items-center gap-1 font-mono text-xs font-bold tabular-nums">
+                                <Users className="h-3.5 w-3.5 text-slate-500" />
+                                {passengers}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setPassengers((p) => Math.min(6, p + 1))}
+                                className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 cursor-pointer"
+                                aria-label="Increase passengers"
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {activeSection === 'freight' && (
+                      <div className="space-y-3 border-b border-slate-100 pb-3">
+                        <div>
+                          <label
+                            htmlFor="cargo-type"
+                            className="block text-[11px] font-medium text-slate-500"
+                          >
+                            What are you transporting?
+                          </label>
+                          <select
+                            id="cargo-type"
+                            value={cargoType}
+                            onChange={(e) => setCargoType(e.target.value)}
+                            className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-900 outline-none focus:border-slate-900"
+                          >
+                            {CARGO_TYPES.map((t) => (
+                              <option key={t} value={t}>
+                                {t}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-medium text-slate-600">Approx. load weight</span>
+                            <span className="font-mono font-bold tabular-nums text-slate-900">
+                              {cargoWeightKg} kg
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={50}
+                            max={1200}
+                            step={50}
+                            value={cargoWeightKg}
+                            onChange={(e) => setCargoWeightKg(Number(e.target.value))}
+                            className="fare-slider mt-2"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="text-xs font-semibold text-slate-900">
+                              Loading helpers
+                            </div>
+                            <div className="text-[11px] text-slate-500">+Rs. 650 per helper</div>
+                          </div>
+                          <div className="flex items-center gap-2 rounded-xl border border-slate-200 px-1.5 py-1">
+                            <button
+                              type="button"
+                              onClick={() => setHelpersCount((h) => Math.max(0, h - 1))}
+                              className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 cursor-pointer"
+                              aria-label="Remove helper"
+                            >
+                              <Minus className="h-3.5 w-3.5" />
+                            </button>
+                            <span className="w-5 text-center font-mono text-xs font-bold tabular-nums">
+                              {helpersCount}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setHelpersCount((h) => Math.min(3, h + 1))}
+                              className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 cursor-pointer"
+                              aria-label="Add helper"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <span className="block text-[11px] font-semibold text-slate-500 mb-2">
+                        Payment Method
+                      </span>
+                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                        {PAYMENT_OPTIONS.map(({ id, label, Icon }) => {
+                          const selected = paymentMethod === id;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              onClick={() => setPaymentMethod(id)}
+                              className={`flex min-h-[42px] flex-col items-center justify-center gap-0.5 rounded-xl border text-[11px] font-semibold transition-colors cursor-pointer ${
+                                selected
+                                  ? 'border-slate-900 bg-slate-900 text-[#A7F432]'
+                                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-400 hover:bg-white'
+                              }`}
+                            >
+                              <Icon className="h-3.5 w-3.5" />
+                              <span>{label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <label className="flex cursor-pointer items-center gap-2.5 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={autoAccept}
+                        onChange={(e) => setAutoAccept(e.target.checked)}
+                        className="h-4 w-4 rounded accent-slate-900"
+                      />
+                      <span>
+                        Auto-accept nearest driver matching{' '}
+                        <strong className="font-mono">{formatINR(offeredFare)}</strong>
+                      </span>
+                    </label>
+
+                    <input
+                      type="text"
+                      value={rideNote}
+                      onChange={(e) => setRideNote(e.target.value)}
+                      placeholder="Optional note for driver (e.g., Gate 2, extra bag)"
+                      className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 outline-none focus:border-slate-900 focus:bg-white"
+                    />
+                  </div>
+                )}
 
                 <button
                   type="button"
@@ -2561,7 +3136,9 @@ export default function App() {
             )}
           </section>
         </main>
-      </div>
-    </APIProvider>
+      </>
+    )}
+  </div>
+</APIProvider>
   );
 }

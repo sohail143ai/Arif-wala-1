@@ -1,143 +1,122 @@
-import { Car, Clock3, Compass, Lock, ShieldCheck, Truck } from 'lucide-react';
+import { Menu } from 'lucide-react';
 import { AppSection } from '../types/ride';
 
 interface TopBarProps {
   activeSection: AppSection;
   onSelectSection: (section: AppSection) => void;
+  onOpenDrawer: () => void;
   onPrimaryAction: () => void;
   hasActiveRide: boolean;
   isDriverOnline: boolean;
 }
 
-const NAV_ITEMS: Array<{ id: AppSection; label: string }> = [
-  { id: 'ride', label: 'City Ride' },
-  { id: 'intercity', label: 'Intercity' },
-  { id: 'freight', label: 'Freight' },
-  { id: 'driver', label: 'Driver Mode' },
-  { id: 'history', label: 'My Rides' },
-];
+const SECTION_TITLES: Record<AppSection, string> = {
+  ride: 'City Ride',
+  intercity: 'City to City',
+  freight: 'Courier',
+  history: 'My Rides',
+  driver: 'Driver Mode',
+  admin: 'Admin',
+};
 
 export function TopBar({
   activeSection,
   onSelectSection,
+  onOpenDrawer,
   onPrimaryAction,
   hasActiveRide,
   isDriverOnline,
 }: TopBarProps) {
+  const isDriverMode = activeSection === 'driver';
+
   return (
-    <>
-      <header className="sticky top-0 z-40 flex h-16 items-center justify-between gap-8 border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md lg:px-6">
-        {/* Zone 1: Arifwala brand logo mark & wordmark */}
+    <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-3 backdrop-blur-md transition-colors dark:border-neutral-800 dark:bg-neutral-950/95 lg:h-16 lg:px-5">
+      {/* Zone 1: Side-drawer hamburger trigger + single-line brand wordmark */}
+      <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onOpenDrawer}
+          aria-label={isDriverMode ? 'Open driver menu and settings' : 'Open menu and settings'}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-800 transition-colors hover:bg-slate-100 active:scale-[0.97] dark:text-neutral-100 dark:hover:bg-neutral-800 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+        >
+          <Menu className="h-5 w-5" strokeWidth={2.2} />
+        </button>
+
         <button
           type="button"
           onClick={() => onSelectSection('ride')}
-          className="flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-900"
+          className="flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-900"
         >
-          <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl bg-[#0F172A] shadow-sm">
+          <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg bg-[#0F172A] shadow-sm">
             <img
               src="/src/assets/images/arifwala_logo_v2_1797945887361.jpg"
               alt="Arifwala logo"
               className="h-full w-full scale-110 object-cover"
             />
           </span>
-          <span className="font-display text-xl font-extrabold tracking-tight text-slate-900">
-            Arifwala
+          <span className="font-display text-base font-extrabold tracking-tight text-slate-900 dark:text-white lg:text-lg">
+            Arifwala <span className="text-[#01411C] dark:text-[#A7F432]">PK</span>
           </span>
         </button>
+      </div>
 
-        {/* Zone 2: 5 clean single-line text navigation links */}
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
-          {NAV_ITEMS.map((item) => {
-            const isActive = activeSection === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onSelectSection(item.id)}
-                className={`relative py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-900 ${
-                  isActive
-                    ? 'text-slate-900 font-semibold'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {item.label}
-                {isActive && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-x-0 -bottom-[19px] h-[2px] bg-slate-900"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Zone 3: Admin Panel trigger + 1 primary action */}
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => onSelectSection('admin')}
-            aria-label="Open Admin Panel"
-            title="Admin Panel"
-            className={`inline-flex min-h-[40px] items-center gap-1 rounded-xl border px-2.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              activeSection === 'admin'
-                ? 'border-slate-900 bg-slate-900 text-[#A7F432]'
-                : 'border-slate-200 bg-white text-slate-700 hover:border-slate-900 hover:text-slate-900'
+      {/* Zone 2: Centered Android-style Online/Offline toggle in Driver Mode, or quiet title */}
+      {isDriverMode ? (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={isDriverOnline}
+          onClick={onPrimaryAction}
+          aria-label={isDriverOnline ? 'Switch offline' : 'Switch online'}
+          className={`inline-flex min-h-[40px] items-center gap-0.5 rounded-full border p-1 transition-colors cursor-pointer shrink-0 ${
+            isDriverOnline
+              ? 'border-[#8BD61D] bg-[#A7F432]'
+              : 'border-slate-300 bg-slate-100 dark:border-neutral-700 dark:bg-neutral-900'
+          }`}
+        >
+          <span
+            className={`inline-flex min-h-[30px] items-center rounded-full px-3 text-xs font-extrabold transition-colors whitespace-nowrap ${
+              !isDriverOnline ? 'bg-slate-900 text-white shadow-sm dark:bg-neutral-700' : 'text-slate-800/70'
             }`}
           >
-            <Lock className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Admin</span>
-          </button>
+            Offline
+          </span>
+          <span
+            className={`inline-flex min-h-[30px] items-center rounded-full px-3 text-xs font-extrabold transition-colors whitespace-nowrap ${
+              isDriverOnline ? 'bg-slate-900 text-[#A7F432] shadow-sm' : 'text-slate-500 dark:text-neutral-400'
+            }`}
+          >
+            Online
+          </span>
+        </button>
+      ) : (
+        <div className="hidden text-sm font-semibold text-slate-700 dark:text-neutral-200 sm:block whitespace-nowrap">
+          {SECTION_TITLES[activeSection]}
+        </div>
+      )}
+
+      {/* Zone 3: Single contextual action */}
+      <div className="flex items-center gap-2 shrink-0">
+        {hasActiveRide ? (
           <button
             type="button"
             onClick={onPrimaryAction}
             className="min-h-[40px] rounded-xl bg-[#A7F432] px-4 py-2 text-xs font-bold text-slate-900 transition-colors hover:bg-[#95E31F] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 lg:text-sm"
           >
-            {hasActiveRide
-              ? 'View Active Ride'
-              : activeSection === 'driver'
-              ? isDriverOnline
-                ? 'Go Offline'
-                : 'Go Online'
-              : 'Offer Your Fare'}
+            View Active Ride
           </button>
-        </div>
-      </header>
-
-      {/* Mobile Bottom Tab Bar (<= 64px height, strictly compact) */}
-      <nav
-        aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-40 grid h-16 grid-cols-5 items-center border-t border-slate-200 bg-white/95 backdrop-blur-md md:hidden"
-      >
-        {[
-          { id: 'ride' as AppSection, label: 'Ride', Icon: Car },
-          { id: 'intercity' as AppSection, label: 'Outstation', Icon: Compass },
-          { id: 'freight' as AppSection, label: 'Freight', Icon: Truck },
-          { id: 'driver' as AppSection, label: 'Drive', Icon: ShieldCheck },
-          { id: 'history' as AppSection, label: 'Trips', Icon: Clock3 },
-        ].map(({ id, label, Icon }) => {
-          const isActive = activeSection === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onSelectSection(id)}
-              className={`flex h-full min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
-                isActive ? 'text-slate-900 font-semibold' : 'text-slate-500'
-              }`}
-            >
-              <span
-                className={`flex h-7 w-10 items-center justify-center rounded-full transition-colors ${
-                  isActive ? 'bg-[#A7F432] text-slate-900' : ''
-                }`}
-              >
-                <Icon className="h-4 w-4" strokeWidth={isActive ? 2.4 : 2} />
-              </span>
-              <span className="whitespace-nowrap">{label}</span>
-            </button>
-          );
-        })}
-      </nav>
-    </>
+        ) : isDriverMode ? (
+          <span className="hidden w-11 sm:block" aria-hidden="true" />
+        ) : (
+          <button
+            type="button"
+            onClick={onOpenDrawer}
+            className="min-h-[40px] rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 sm:hidden"
+          >
+            {SECTION_TITLES[activeSection]}
+          </button>
+        )}
+      </div>
+    </header>
   );
 }

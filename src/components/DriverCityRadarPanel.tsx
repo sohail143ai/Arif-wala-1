@@ -23,7 +23,13 @@ interface DriverCityRadarPanelProps {
   onBack: () => void;
 }
 
-const RADIUS_OPTIONS = [2, 5, 10, 15];
+const MAX_RADAR_RADIUS_KM = 3;
+
+const RADIUS_OPTIONS = [
+  { km: 1, label: '1 km' },
+  { km: 2, label: '2 km' },
+  { km: 3, label: '3 km (Max)' },
+];
 
 // Deterministic radar blip angle from request id so blips never jump wildly
 function getBlipAngleDeg(id: string, idx: number): number {
@@ -44,21 +50,20 @@ export function DriverCityRadarPanel({
   onRefreshRequests,
   onBack,
 }: DriverCityRadarPanelProps) {
-  const [radiusKm, setRadiusKm] = useState<number>(5);
+  const [radiusKm, setRadiusKm] = useState<number>(MAX_RADAR_RADIUS_KM);
   const [counterDrafts, setCounterDrafts] = useState<Record<string, number>>({});
   const [openCounterId, setOpenCounterId] = useState<string | null>(null);
   const [scanningPulse, setScanningPulse] = useState<boolean>(false);
 
-  const cityRequests = useMemo(
-    () =>
-      requests.filter(
-        (r) =>
-          r.status !== 'declined' &&
-          r.vehicleId !== 'intercity' &&
-          r.pickupAwayKm <= radiusKm
-      ),
-    [requests, radiusKm]
-  );
+  const cityRequests = useMemo(() => {
+    const activeLimitKm = Math.min(radiusKm, MAX_RADAR_RADIUS_KM);
+    return requests.filter(
+      (r) =>
+        r.status !== 'declined' &&
+        r.vehicleId !== 'intercity' &&
+        r.pickupAwayKm <= activeLimitKm
+    );
+  }, [requests, radiusKm]);
 
   const handleScanNow = () => {
     setScanningPulse(true);
@@ -68,55 +73,79 @@ export function DriverCityRadarPanel({
 
   return (
     <div className="space-y-4">
-      {/* Header with Back Arrow */}
-      <div className="flex items-center justify-between gap-2">
+      {/* Header: Back left · Centered Android-style Offline/Online switch · Scan right */}
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+        <div className="justify-self-start">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Back to Driver Mode"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900 shadow-sm transition-colors hover:bg-slate-900 hover:text-[#A7F432] dark:border-neutral-700 dark:bg-neutral-900 dark:text-white cursor-pointer whitespace-nowrap"
+          >
+            <ArrowLeft className="h-4 w-4 shrink-0" strokeWidth={2.5} />
+            <span className="hidden sm:inline">Back</span>
+          </button>
+        </div>
+
+        {/* Android-style centered Online / Offline switch */}
         <button
           type="button"
-          onClick={onBack}
-          className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow-sm transition-colors hover:bg-slate-900 hover:text-[#A7F432] cursor-pointer"
-        >
-          <ArrowLeft className="h-4 w-4" strokeWidth={2.5} />
-          Driver Mode
-        </button>
-        <button
-          type="button"
+          role="switch"
+          aria-checked={isOnline}
           onClick={onToggleOnline}
-          className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition-colors cursor-pointer ${
+          className={`inline-flex min-h-[42px] items-center gap-1 rounded-full border p-1 shadow-sm transition-colors cursor-pointer ${
             isOnline
-              ? 'bg-[#A7F432] text-slate-900 hover:bg-[#95E31F]'
-              : 'bg-slate-900 text-white hover:bg-slate-800'
+              ? 'border-[#8BD61D] bg-[#A7F432] text-slate-900'
+              : 'border-slate-300 bg-white text-slate-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
           }`}
         >
-          <Power className="h-3.5 w-3.5" />
-          {isOnline ? 'Radar Live' : 'Offline'}
+          <span
+            className={`inline-flex min-h-[32px] items-center rounded-full px-3 text-xs font-extrabold transition-colors whitespace-nowrap ${
+              !isOnline
+                ? 'bg-slate-900 text-white shadow-sm dark:bg-neutral-700'
+                : 'text-slate-700/70'
+            }`}
+          >
+            OFF
+          </span>
+          <span
+            className={`inline-flex min-h-[32px] items-center rounded-full px-3 text-xs font-extrabold transition-colors whitespace-nowrap ${
+              isOnline
+                ? 'bg-slate-900 text-[#A7F432] shadow-sm'
+                : 'text-slate-400 dark:text-neutral-500'
+            }`}
+          >
+            ON
+          </span>
         </button>
-      </div>
 
-      {/* Live Radar Scope Card */}
-      <div className="overflow-hidden rounded-2xl border border-slate-900 bg-slate-900 p-4 text-white space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#A7F432]">
-              <Radar className={`h-3.5 w-3.5 ${isOnline ? 'animate-pulse' : ''}`} />
-              City Ride Radar
-            </div>
-            <h3 className="mt-0.5 font-display text-base font-extrabold">
-              {cityName} · {radiusKm} km range
-            </h3>
-          </div>
+        <div className="justify-self-end">
           <button
             type="button"
             onClick={handleScanNow}
             disabled={!isOnline}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 text-xs font-semibold text-white transition-colors hover:border-[#A7F432] hover:text-[#A7F432] disabled:opacity-50 cursor-pointer"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-900 shadow-sm transition-colors hover:border-slate-900 disabled:opacity-45 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white cursor-pointer whitespace-nowrap"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${scanningPulse ? 'animate-spin' : ''}`} />
-            Scan
+            <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${scanningPulse ? 'animate-spin' : ''}`} />
+            <span className="hidden sm:inline">Scan</span>
           </button>
+        </div>
+      </div>
+
+      {/* Live Radar Scope Card */}
+      <div className="overflow-hidden rounded-2xl border border-slate-900 bg-slate-900 p-4 text-white space-y-4">
+        <div className="text-center">
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#A7F432]">
+            <Radar className={`h-3.5 w-3.5 ${isOnline ? 'animate-pulse' : ''}`} />
+            {isOnline ? 'Radar Live' : 'Radar Paused'}
+          </div>
+          <h3 className="mt-0.5 font-display text-base font-extrabold">
+            {cityName} · {Math.min(radiusKm, MAX_RADAR_RADIUS_KM)} km range
+          </h3>
         </div>
 
         {/* Concentric Radar Scope */}
-        <div className="relative mx-auto aspect-square w-full max-w-[230px] overflow-hidden rounded-full border border-emerald-500/30 bg-[#0B1220]">
+        <div className="relative mx-auto aspect-square w-full max-w-[238px] overflow-hidden rounded-full border border-emerald-500/30 bg-[#0B1220]">
           {/* Crosshairs */}
           <div className="absolute inset-x-0 top-1/2 h-px bg-emerald-500/20" />
           <div className="absolute inset-y-0 left-1/2 w-px bg-emerald-500/20" />
@@ -140,16 +169,28 @@ export function DriverCityRadarPanel({
 
           {/* Range labels */}
           <span className="absolute left-1/2 top-2 -translate-x-1/2 font-mono text-[9px] text-emerald-300/70">
-            {radiusKm} km
+            {Math.min(radiusKm, MAX_RADAR_RADIUS_KM)} km max
           </span>
           <span className="absolute left-1/2 top-[22%] -translate-x-1/2 font-mono text-[9px] text-emerald-300/50">
-            {Math.round((radiusKm / 2) * 10) / 10} km
+            {Math.round((Math.min(radiusKm, MAX_RADAR_RADIUS_KM) / 2) * 10) / 10} km
           </span>
 
-          {/* Driver center marker */}
-          <div className="absolute left-1/2 top-1/2 flex h-5 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-slate-950 bg-[#A7F432] shadow-md">
-            <div className="h-1.5 w-1.5 rounded-full bg-slate-950" />
-          </div>
+          {/* Interactive Center ON / OFF Power Button (Android style) */}
+          <button
+            type="button"
+            onClick={onToggleOnline}
+            aria-label={isOnline ? 'Turn driver radar off' : 'Turn driver radar on'}
+            className={`absolute left-1/2 top-1/2 z-10 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full border-2 shadow-xl transition-transform active:scale-95 cursor-pointer ${
+              isOnline
+                ? 'border-white bg-[#A7F432] text-slate-950 hover:bg-[#95E31F]'
+                : 'border-slate-500 bg-slate-800 text-white hover:border-[#A7F432] hover:text-[#A7F432]'
+            }`}
+          >
+            <Power className="h-5 w-5" strokeWidth={2.6} />
+            <span className="mt-0.5 text-[10px] font-extrabold leading-none tracking-wide">
+              {isOnline ? 'ON' : 'OFF'}
+            </span>
+          </button>
 
           {/* Ride request blips */}
           {isOnline &&
@@ -177,24 +218,24 @@ export function DriverCityRadarPanel({
         {/* Radius Filter Chips */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-[11px] text-slate-300">
-            <span>Scan Radius</span>
+            <span>Scan Radius (Max 3 km)</span>
             <span className="font-mono font-bold text-[#A7F432]">
               {isOnline ? cityRequests.length : 0} sawari mili
             </span>
           </div>
-          <div className="grid grid-cols-4 gap-1.5">
-            {RADIUS_OPTIONS.map((km) => (
+          <div className="grid grid-cols-3 gap-1.5">
+            {RADIUS_OPTIONS.map((opt) => (
               <button
-                key={km}
+                key={opt.km}
                 type="button"
-                onClick={() => setRadiusKm(km)}
+                onClick={() => setRadiusKm(opt.km)}
                 className={`min-h-[36px] rounded-lg border text-xs font-bold tabular-nums transition-colors cursor-pointer ${
-                  radiusKm === km
+                  radiusKm === opt.km
                     ? 'border-[#A7F432] bg-[#A7F432] text-slate-900'
                     : 'border-slate-700 bg-slate-800 text-slate-200 hover:border-slate-500'
                 }`}
               >
-                {km} km
+                {opt.label}
               </button>
             ))}
           </div>
@@ -203,9 +244,9 @@ export function DriverCityRadarPanel({
 
       {/* Matching Requests List */}
       {!isOnline ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-8 text-center">
-          <p className="text-sm font-semibold text-slate-800">City Radar is paused</p>
-          <p className="mt-1 text-xs text-slate-500">
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-8 text-center dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100">
+          <p className="text-sm font-semibold text-slate-800 dark:text-white">City Radar is paused</p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-neutral-400">
             Radar live karein taake {cityName} ki qareebi sawariyan scan ho sakein.
           </p>
           <button
@@ -217,12 +258,12 @@ export function DriverCityRadarPanel({
           </button>
         </div>
       ) : cityRequests.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-8 text-center">
-          <p className="text-sm font-semibold text-slate-800">
-            {radiusKm} km ke andar koi sawari nahi mili
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-8 text-center dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100">
+          <p className="text-sm font-semibold text-slate-800 dark:text-white">
+            {Math.min(radiusKm, MAX_RADAR_RADIUS_KM)} km ke andar koi City Ride nahi mili
           </p>
-          <p className="mt-1 text-xs text-slate-500">
-            Radius barha kar 10 km ya 15 km try karein, ya Scan button dabayein.
+          <p className="mt-1 text-xs text-slate-500 dark:text-neutral-400">
+            3 km ki had sirf City Ride ke liye hai — City to City rides pure Pakistan se bagair distance limit ke aa sakti hain.
           </p>
         </div>
       ) : (
@@ -235,42 +276,42 @@ export function DriverCityRadarPanel({
             return (
               <article
                 key={req.id}
-                className="rounded-2xl border border-slate-200 bg-white p-4"
+                className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                      <span className="font-semibold text-slate-900">{req.riderName}</span>
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-neutral-400">
+                      <span className="font-semibold text-slate-900 dark:text-white">{req.riderName}</span>
                       <span aria-hidden="true">·</span>
-                      <span className="inline-flex items-center gap-0.5 text-slate-700">
+                      <span className="inline-flex items-center gap-0.5 text-slate-700 dark:text-neutral-300">
                         <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
                         {req.riderRating}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>{vehicle.name}</span>
                     </div>
-                    <div className="mt-1.5 text-xs font-semibold text-slate-900">
+                    <div className="mt-1.5 text-xs font-semibold text-slate-900 dark:text-white">
                       {req.pickupName} → {req.dropName}
                     </div>
-                    <div className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
+                    <div className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500 dark:text-neutral-400">
                       {req.pickupAwayKm} km away · {req.distanceKm} km trip ·{' '}
-                      <span className="font-sans font-semibold text-slate-700">
+                      <span className="font-sans font-semibold text-slate-700 dark:text-neutral-300">
                         {formatDriverPaymentLabel(req.paymentMethod)}
                       </span>
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="font-mono text-base font-bold tabular-nums text-slate-900">
+                    <div className="font-mono text-base font-bold tabular-nums text-slate-900 dark:text-white">
                       {formatINR(req.offeredFare)}
                     </div>
-                    <div className="text-[10px] text-slate-500">
+                    <div className="text-[10px] text-slate-500 dark:text-neutral-400">
                       Est. {formatINR(req.recommendedFare)}
                     </div>
                   </div>
                 </div>
 
                 {req.status === 'bid_sent' ? (
-                  <div className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  <div className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">
                     Bid of{' '}
                     <strong className="font-mono tabular-nums">
                       {formatINR(req.myBidFare ?? req.offeredFare)}
@@ -278,13 +319,17 @@ export function DriverCityRadarPanel({
                     sent. Waiting for rider…
                   </div>
                 ) : req.status === 'accepted' ? (
-                  <div className="mt-3 rounded-xl bg-[#ECFCCB] px-3 py-2 text-xs font-semibold text-emerald-900">
-                    Ride accepted! Return to Driver Mode to complete.
-                  </div>
+                  <button
+                    type="button"
+                    onClick={onBack}
+                    className="mt-3 flex min-h-[40px] w-full items-center justify-center rounded-xl bg-[#ECFCCB] px-3 py-2 text-xs font-bold text-emerald-900 hover:bg-[#D9F99D] dark:bg-emerald-950/70 dark:text-emerald-200 cursor-pointer"
+                  >
+                    Ride accepted! Open Auto Google Maps Navigation →
+                  </button>
                 ) : isOpenCounter ? (
-                  <div className="mt-3 flex items-center gap-2 rounded-xl bg-slate-50 p-2">
-                    <div className="flex flex-1 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
-                      <span className="font-mono text-xs text-slate-500">Rs.</span>
+                  <div className="mt-3 flex items-center gap-2 rounded-xl bg-slate-50 p-2 dark:bg-neutral-800">
+                    <div className="flex flex-1 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 dark:border-neutral-700 dark:bg-neutral-900">
+                      <span className="font-mono text-xs text-slate-500 dark:text-neutral-400">Rs.</span>
                       <input
                         type="number"
                         min={20}
@@ -296,7 +341,7 @@ export function DriverCityRadarPanel({
                             [req.id]: Number(e.target.value) || req.offeredFare,
                           }))
                         }
-                        className="w-full font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none"
+                        className="w-full bg-transparent font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none dark:text-white"
                       />
                     </div>
                     <button
@@ -305,7 +350,7 @@ export function DriverCityRadarPanel({
                         onClaimFare(req.id, Math.max(20, draftFare));
                         setOpenCounterId(null);
                       }}
-                      className="min-h-[38px] rounded-lg bg-slate-900 px-3 text-xs font-bold text-white cursor-pointer"
+                      className="min-h-[38px] rounded-lg bg-slate-900 px-3 text-xs font-bold text-white dark:bg-[#A7F432] dark:text-slate-950 cursor-pointer"
                     >
                       Send
                     </button>
@@ -313,7 +358,7 @@ export function DriverCityRadarPanel({
                       type="button"
                       onClick={() => setOpenCounterId(null)}
                       aria-label="Close"
-                      className="flex h-[38px] w-[38px] items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200 cursor-pointer"
+                      className="flex h-[38px] w-[38px] items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200 dark:text-neutral-400 dark:hover:bg-neutral-700 cursor-pointer"
                     >
                       <X className="h-4 w-4" />
                     </button>
@@ -331,7 +376,7 @@ export function DriverCityRadarPanel({
                     <button
                       type="button"
                       onClick={() => setOpenCounterId(req.id)}
-                      className="min-h-[40px] rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                      className="min-h-[40px] rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700 cursor-pointer"
                     >
                       Bid Higher
                     </button>
@@ -339,7 +384,7 @@ export function DriverCityRadarPanel({
                       type="button"
                       onClick={() => onDeclineRequest(req.id)}
                       aria-label="Skip"
-                      className="flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                      className="flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:bg-red-50 hover:text-red-600 dark:border-neutral-700 dark:text-neutral-400 dark:hover:bg-red-950/60 dark:hover:text-red-300 cursor-pointer"
                     >
                       <X className="h-4 w-4" />
                     </button>

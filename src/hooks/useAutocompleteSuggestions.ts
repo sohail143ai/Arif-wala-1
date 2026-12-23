@@ -73,6 +73,7 @@ export function useAutocompleteSuggestions(
 
       AutocompleteSuggestion.fetchAutocompleteSuggestions({
         input: trimmed,
+        region: 'pk',
         sessionToken: sessionTokenRef.current,
       })
         .then((res) => {

@@ -332,7 +332,7 @@ export function DriverProfileHub({
         <div className="space-y-4">
           {/* Legal & Security Warning Notice */}
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
-            <strong>⚠️ Qanooni Cheतावनी:</strong> Fake registrations ya jhuthi documents par sakht qanooni karvayi ho sakti hai.
+            <strong>⚠️ Qanooni Intibah:</strong> Fake registrations ya jhuthi documents par sakht qanooni karvayi ho sakti hai.
           </div>
 
           {/* Status Summary Card */}

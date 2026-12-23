@@ -1,22 +1,15 @@
 import { useState } from 'react';
 import {
-  ArrowLeft,
   Check,
-  ChevronRight,
-  Compass,
-  FileCheck2,
-  Headphones,
-  MessageSquare,
-  Power,
-  Radar,
+  ExternalLink,
+  MapPin,
+  Navigation,
   ShieldCheck,
+  SlidersHorizontal,
   Star,
-  Truck,
-  Wallet,
   X,
 } from 'lucide-react';
 import {
-  AppSection,
   DriverPaymentAccounts,
   DriverPaymentMethod,
   DriverRegistrationData,
@@ -27,15 +20,14 @@ import { formatINR, getVehicleOption } from '../utils/fare';
 import { DriverHubTab, DriverProfileHub } from './DriverProfileHub';
 import {
   DEFAULT_DRIVER_PAYMENT_ACCOUNTS,
-  DRIVER_PAYMENT_OPTIONS,
   DriverPaymentsPanel,
   formatDriverPaymentLabel,
-  getDriverPaymentIcon,
-  getMethodStatusSummary,
 } from './DriverPaymentsPanel';
 import { DriverCityRadarPanel } from './DriverCityRadarPanel';
 import { DriverCityToCityPanel } from './DriverCityToCityPanel';
 import { DriverWalletPanel } from './DriverWalletPanel';
+import { DriverPageView } from './DriverSideDrawer';
+import { SlideToConfirm } from './SlideToConfirm';
 
 const DEFAULT_DRIVER_PHOTO = '/src/assets/images/driver_avatar_1_1797943695805.jpg';
 
@@ -47,26 +39,38 @@ interface DriverModePanelProps {
   todayEarnings: number;
   todayTrips: number;
   walletBalance: number;
-  commissionPct: number;
-  autoDeductCommission: boolean;
   companyBalance: number;
-  onToggleAutoCommission: () => void;
+  govTaxBalance: number;
+  commissionPct: number;
+  totalTaxPct: number;
+  autoDeductCommission: boolean;
   transactions: WalletTransaction[];
   driverProfile: DriverRegistrationData;
   onUpdateDriverProfile: (next: DriverRegistrationData) => void;
   onClaimFare: (reqId: string, fare: number) => void;
   onAcceptIntercityLead: (title: string, fare: number) => boolean;
   onDeclineRequest: (reqId: string) => void;
+  onAdvanceTripPhase: (
+    reqId: string,
+    phase: 'to_pickup' | 'arrived_pickup' | 'to_drop'
+  ) => void;
+  onNavigateMapToStop: (req: DriverRequestItem, phase: 'to_pickup' | 'to_drop') => void;
   onCompleteDriverTrip: (reqId: string) => void;
   onRefreshRequests: () => void;
-  onSwitchToPassenger: () => void;
-  onNavigateSection: (section: AppSection) => void;
   onTopUpWallet: (amount: number) => void;
   onWithdrawWallet: (amount: number, methodLabel: string) => void;
   onNotify: (msg: string) => void;
+  // Controlled sub-view state synced with DriverSideDrawer
+  activeView: DriverPageView;
+  onChangeView: (view: DriverPageView) => void;
+  hubOpen: DriverHubTab | null;
+  onChangeHubOpen: (tab: DriverHubTab | null) => void;
+  paymentOpen: DriverPaymentMethod | null;
+  onChangePaymentOpen: (method: DriverPaymentMethod | null) => void;
+  onOpenDriverMenu: () => void;
 }
 
-const DEFAULT_INTERCITY_CITIES = ['Arifwala', 'Pakpattan', 'Sahiwal'];
+const DEFAULT_INTERCITY_CITIES = ['Lahore', 'Islamabad', 'Karachi', 'Multan', 'Arifwala'];
 
 export function DriverModePanel({
   isOnline,
@@ -76,29 +80,34 @@ export function DriverModePanel({
   todayEarnings,
   todayTrips,
   walletBalance,
-  commissionPct,
-  autoDeductCommission,
   companyBalance,
-  onToggleAutoCommission,
+  govTaxBalance,
+  commissionPct,
+  totalTaxPct,
+  autoDeductCommission,
   transactions,
   driverProfile,
   onUpdateDriverProfile,
   onClaimFare,
   onAcceptIntercityLead,
   onDeclineRequest,
+  onAdvanceTripPhase,
+  onNavigateMapToStop,
   onCompleteDriverTrip,
   onRefreshRequests,
-  onSwitchToPassenger,
-  onNavigateSection,
   onTopUpWallet,
   onWithdrawWallet,
   onNotify,
+  activeView,
+  onChangeView,
+  hubOpen,
+  onChangeHubOpen,
+  paymentOpen,
+  onChangePaymentOpen,
+  onOpenDriverMenu,
 }: DriverModePanelProps) {
   const [counterDrafts, setCounterDrafts] = useState<Record<string, number>>({});
   const [openCounterId, setOpenCounterId] = useState<string | null>(null);
-  const [hubOpen, setHubOpen] = useState<DriverHubTab | null>(null);
-  const [paymentOpen, setPaymentOpen] = useState<DriverPaymentMethod | null>(null);
-  const [driverSubView, setDriverSubView] = useState<'radar' | 'intercity' | 'wallet' | null>(null);
 
   const selectedIntercityCities =
     driverProfile.intercityCities && driverProfile.intercityCities.length > 0
@@ -127,7 +136,7 @@ export function DriverModePanel({
         profile={driverProfile}
         initialTab={hubOpen}
         onUpdateProfile={onUpdateDriverProfile}
-        onBack={() => setHubOpen(null)}
+        onBack={() => onChangeHubOpen(null)}
         onNotify={onNotify}
       />
     );
@@ -144,13 +153,13 @@ export function DriverModePanel({
             paymentAccounts: nextAccounts,
           })
         }
-        onBack={() => setPaymentOpen(null)}
+        onBack={() => onChangePaymentOpen(null)}
         onNotify={onNotify}
       />
     );
   }
 
-  if (driverSubView === 'radar') {
+  if (activeView === 'radar') {
     return (
       <DriverCityRadarPanel
         isOnline={isOnline}
@@ -160,17 +169,19 @@ export function DriverModePanel({
         onClaimFare={onClaimFare}
         onDeclineRequest={onDeclineRequest}
         onRefreshRequests={onRefreshRequests}
-        onBack={() => setDriverSubView(null)}
+        onBack={() => onChangeView('home')}
       />
     );
   }
 
-  if (driverSubView === 'intercity') {
+  if (activeView === 'intercity') {
     return (
       <DriverCityToCityPanel
         selectedCities={selectedIntercityCities}
         commissionPct={commissionPct}
         autoDeductCommission={autoDeductCommission}
+        liveRequests={requests.filter((r) => r.vehicleId === 'intercity' && r.status !== 'declined')}
+        onClaimLiveRequest={onClaimFare}
         onUpdateSelectedCities={(nextCities) =>
           onUpdateDriverProfile({
             ...driverProfile,
@@ -178,61 +189,51 @@ export function DriverModePanel({
           })
         }
         onAcceptLead={onAcceptIntercityLead}
-        onBack={() => setDriverSubView(null)}
+        onBack={() => onChangeView('home')}
         onNotify={onNotify}
       />
     );
   }
 
-  if (driverSubView === 'wallet') {
+  if (activeView === 'wallet') {
     return (
       <DriverWalletPanel
         walletBalance={walletBalance}
         todayEarnings={todayEarnings}
         todayTrips={todayTrips}
+        companyBalance={companyBalance}
+        govTaxBalance={govTaxBalance}
         transactions={transactions}
         paymentAccounts={paymentAccounts}
         onTopUp={onTopUpWallet}
         onWithdraw={onWithdrawWallet}
         onOpenPayments={() => {
-          setDriverSubView(null);
-          setPaymentOpen(paymentAccounts.preferredMethod);
+          onChangeView('home');
+          onChangePaymentOpen(paymentAccounts.preferredMethod);
         }}
-        onBack={() => setDriverSubView(null)}
+        onBack={() => onChangeView('home')}
         onNotify={onNotify}
       />
     );
   }
 
-  const visibleRequests = requests.filter((r) => r.status !== 'declined');
+  const visibleRequests = requests.filter(
+    (r) =>
+      r.status !== 'declined' &&
+      (r.status === 'accepted' ||
+        r.status === 'bid_sent' ||
+        r.vehicleId === 'intercity' ||
+        r.pickupAwayKm <= 3)
+  );
   const acceptedTrip = requests.find((r) => r.status === 'accepted');
 
   return (
     <div className="space-y-4">
-      {/* Back Arrow to Passenger Mode */}
-      <div className="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={onSwitchToPassenger}
-          className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow-sm transition-colors hover:bg-slate-900 hover:text-[#A7F432] cursor-pointer"
-        >
-          <ArrowLeft className="h-4 w-4" strokeWidth={2.5} />
-          Passenger Mode
-        </button>
-        <span className="text-[11px] font-semibold text-slate-500">
-          Driver Mode Active
-        </span>
-      </div>
-
-      {/* Driver Profile Icon with Photo + Quick Menu Below */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3.5">
+      {/* Compact Driver Summary Card — all pages & settings live cleanly in the side menu */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 dark:border-neutral-800 dark:bg-neutral-900">
         <div className="flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => setHubOpen('register')}
-            className="flex min-w-0 flex-1 items-center gap-3 text-left group cursor-pointer"
-          >
-            <span className="relative h-13 w-13 shrink-0 overflow-hidden rounded-2xl border-2 border-slate-900 bg-slate-100 shadow-sm">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <span className="h-12 w-12 shrink-0 overflow-hidden rounded-full border border-slate-200 bg-slate-100 dark:border-neutral-700 dark:bg-neutral-800">
               <img
                 src={avatarSrc}
                 alt={driverProfile.fullName || 'Driver profile'}
@@ -241,233 +242,51 @@ export function DriverModePanel({
             </span>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
-                <span className="truncate font-display text-sm font-extrabold text-slate-900 group-hover:underline">
+                <span className="truncate font-display text-sm font-extrabold text-slate-900 dark:text-white">
                   {driverProfile.fullName || 'Driver Profile'}
                 </span>
                 <ShieldCheck
                   className={`h-4 w-4 shrink-0 ${
                     driverProfile.registrationStatus === 'submitted' ||
                     driverProfile.registrationStatus === 'verified'
-                      ? 'text-emerald-600'
+                      ? 'text-emerald-600 dark:text-emerald-400'
                       : 'text-amber-500'
                   }`}
                 />
               </div>
-              <div className="mt-0.5 truncate text-[11px] text-slate-500">
-                {driverProfile.vehicleModel || 'Add vehicle'} · {driverProfile.plateNumber || 'Plate'}
-              </div>
-              <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-semibold">
-                <span className="text-slate-700">{docsCompleted}/5 Docs</span>
-                <span aria-hidden="true" className="text-slate-300">·</span>
-                <span
-                  className={
-                    driverProfile.registrationStatus === 'submitted' ||
-                    driverProfile.registrationStatus === 'verified'
-                      ? 'text-emerald-700'
-                      : 'text-amber-700'
-                  }
-                >
-                  {driverProfile.registrationStatus === 'verified'
-                    ? 'Verified'
-                    : driverProfile.registrationStatus === 'submitted'
-                    ? 'Submitted'
-                    : 'Complete KYC'}
-                </span>
+              <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-neutral-400">
+                {driverProfile.vehicleModel || 'Add vehicle'} · {docsCompleted}/5 Docs
               </div>
             </div>
-            <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-slate-900" />
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleOnline}
-            className={`flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              isOnline
-                ? 'bg-[#A7F432] text-slate-900 hover:bg-[#95E31F]'
-                : 'bg-slate-900 text-white hover:bg-slate-800'
-            }`}
-          >
-            <Power className="h-3.5 w-3.5" />
-            {isOnline ? 'Online' : 'Offline'}
-          </button>
-        </div>
-
-        {/* Driver Quick Services Menu (below profile icon) */}
-        <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 sm:grid-cols-3">
-          <button
-            type="button"
-            onClick={() => setDriverSubView('radar')}
-            className="flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-900 bg-slate-900 px-2.5 text-left text-xs font-bold text-[#A7F432] transition-colors hover:bg-slate-800 cursor-pointer"
-          >
-            <Radar className="h-4 w-4 shrink-0" />
-            <span className="truncate">City Radar</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setDriverSubView('intercity')}
-            className="flex min-h-[44px] items-center justify-between gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-left text-xs font-semibold text-slate-800 transition-colors hover:border-slate-900 hover:bg-white cursor-pointer"
-          >
-            <span className="flex items-center gap-1.5 min-w-0">
-              <Compass className="h-4 w-4 shrink-0 text-slate-700" />
-              <span className="truncate">City to City</span>
-            </span>
-            <span className="rounded bg-slate-200 px-1 py-0.5 font-mono text-[9px] font-bold text-slate-800 shrink-0">
-              {selectedIntercityCities.length}/5
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigateSection('freight')}
-            className="flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-left text-xs font-semibold text-slate-800 transition-colors hover:border-slate-900 hover:bg-white cursor-pointer"
-          >
-            <Truck className="h-4 w-4 shrink-0 text-slate-700" />
-            <span className="truncate">Courier</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setDriverSubView('wallet')}
-            className="flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-left text-xs font-semibold text-slate-800 transition-colors hover:border-slate-900 hover:bg-white cursor-pointer"
-          >
-            <Wallet className="h-4 w-4 shrink-0 text-slate-700" />
-            <span className="truncate">Wallet · {formatINR(walletBalance)}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setHubOpen('support')}
-            className="flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-left text-xs font-semibold text-slate-800 transition-colors hover:border-slate-900 hover:bg-white cursor-pointer"
-          >
-            <Headphones className="h-4 w-4 shrink-0 text-slate-700" />
-            <span className="truncate">Support</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setHubOpen('support')}
-            className="flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-left text-xs font-semibold text-slate-800 transition-colors hover:border-slate-900 hover:bg-white cursor-pointer"
-          >
-            <MessageSquare className="h-4 w-4 shrink-0 text-slate-700" />
-            <span className="truncate">SMS</span>
-          </button>
-        </div>
-
-        {/* Driver Payment Methods: EasyPaisa, JazzCash, Cash, Bank */}
-        <div className="space-y-2 border-t border-slate-100 pt-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-              Payment Methods
-            </span>
-            <button
-              type="button"
-              onClick={() => setPaymentOpen(paymentAccounts.preferredMethod)}
-              className="text-[11px] font-bold text-slate-900 underline-offset-4 hover:underline cursor-pointer"
-            >
-              Manage
-            </button>
           </div>
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-            {DRIVER_PAYMENT_OPTIONS.map((opt) => {
-              const isPreferred = paymentAccounts.preferredMethod === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setPaymentOpen(opt.id)}
-                  className={`flex min-h-[52px] flex-col items-start justify-center rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
-                    isPreferred
-                      ? 'border-slate-900 bg-slate-900 text-white'
-                      : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-slate-900 hover:bg-white'
-                  }`}
-                >
-                  <div className="flex w-full items-center justify-between gap-1">
-                    <span
-                      className={
-                        isPreferred ? 'text-[#A7F432]' : opt.accentText
-                      }
-                    >
-                      {getDriverPaymentIcon(opt.id, 'h-3.5 w-3.5')}
-                    </span>
-                    {isPreferred && (
-                      <Check
-                        className="h-3 w-3 shrink-0 text-[#A7F432]"
-                        strokeWidth={3}
-                      />
-                    )}
-                  </div>
-                  <span className="mt-1 truncate w-full text-[11px] font-bold leading-tight">
-                    {opt.label}
-                  </span>
-                  <span
-                    className={`truncate w-full text-[9px] leading-tight ${
-                      isPreferred ? 'text-slate-300' : 'text-slate-500'
-                    }`}
-                  >
-                    {getMethodStatusSummary(opt.id, paymentAccounts)}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
 
-        <button
-          type="button"
-          onClick={() => setHubOpen('register')}
-          className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-3 text-xs font-bold text-[#A7F432] transition-colors hover:bg-slate-800 cursor-pointer"
-        >
-          <FileCheck2 className="h-4 w-4" />
-          Online Registration · CNIC, License, Vehicle &amp; Live Selfie ({docsCompleted}/5)
-        </button>
-
-        {/* Auto-Commission Deduction Switch */}
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
-          <div className="min-w-0">
-            <div className="text-xs font-bold text-slate-900">
-              Auto Commission ({commissionPct}%)
-            </div>
-            <div className="mt-0.5 text-[11px] text-slate-500">
-              {autoDeductCommission
-                ? `Ride uthane par ${commissionPct}% fee khud cut kar Company Khata (${formatINR(companyBalance)}) mein jama hogi.`
-                : 'Auto-cut off hai — manual settlement active.'}
-            </div>
-          </div>
           <button
             type="button"
-            role="switch"
-            aria-checked={autoDeductCommission}
-            onClick={onToggleAutoCommission}
-            className={`relative h-6 w-11 shrink-0 rounded-full transition-colors cursor-pointer ${
-              autoDeductCommission ? 'bg-slate-900' : 'bg-slate-300'
-            }`}
+            onClick={onOpenDriverMenu}
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-900 transition-colors hover:border-slate-900 hover:bg-white dark:border-neutral-700 dark:bg-neutral-800 dark:text-white dark:hover:border-[#A7F432] cursor-pointer"
           >
-            <span
-              className={`absolute top-0.5 h-5 w-5 rounded-full transition-all ${
-                autoDeductCommission ? 'left-5 bg-[#A7F432]' : 'left-0.5 bg-white'
-              }`}
-            />
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            Menu
           </button>
         </div>
 
         {/* Clean 3-column metrics strip */}
-        <div className="grid grid-cols-3 gap-2 border-t border-slate-100 pt-3">
+        <div className="grid grid-cols-3 gap-2 border-t border-slate-100 pt-3 dark:border-neutral-800">
           <div>
-            <div className="text-[11px] font-medium text-slate-500">Today</div>
-            <div className="mt-0.5 font-mono text-base font-bold tabular-nums text-slate-900">
+            <div className="text-[11px] font-medium text-slate-500 dark:text-neutral-400">Today</div>
+            <div className="mt-0.5 font-mono text-base font-bold tabular-nums text-slate-900 dark:text-white">
               {formatINR(todayEarnings)}
             </div>
           </div>
           <div>
-            <div className="text-[11px] font-medium text-slate-500">Trips</div>
-            <div className="mt-0.5 font-mono text-base font-bold tabular-nums text-slate-900">
+            <div className="text-[11px] font-medium text-slate-500 dark:text-neutral-400">Trips</div>
+            <div className="mt-0.5 font-mono text-base font-bold tabular-nums text-slate-900 dark:text-white">
               {todayTrips}
             </div>
           </div>
           <div>
-            <div className="text-[11px] font-medium text-slate-500">Rating</div>
-            <div className="mt-0.5 flex items-center gap-1 font-mono text-base font-bold tabular-nums text-slate-900">
+            <div className="text-[11px] font-medium text-slate-500 dark:text-neutral-400">Rating</div>
+            <div className="mt-0.5 flex items-center gap-1 font-mono text-base font-bold tabular-nums text-slate-900 dark:text-white">
               <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
               4.92
             </div>
@@ -475,47 +294,170 @@ export function DriverModePanel({
         </div>
       </div>
 
-      {/* Currently Accepted Driver Trip */}
-      {acceptedTrip && (
-        <div className="rounded-2xl border border-slate-900 bg-slate-900 p-4 text-white">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="text-[11px] font-semibold text-[#A7F432]">
-                Active Trip Claimed
-              </div>
-              <h3 className="mt-1 font-display text-base font-bold">
-                {acceptedTrip.pickupName} → {acceptedTrip.dropName}
-              </h3>
-              <p className="mt-0.5 text-xs text-slate-300">
-                {acceptedTrip.riderName} · {acceptedTrip.distanceKm} km ·{' '}
-                <span>{formatDriverPaymentLabel(acceptedTrip.paymentMethod)}</span>
-              </p>
-              {acceptedTrip.commissionDeducted != null && acceptedTrip.commissionDeducted > 0 && (
-                <p className="mt-1 text-[11px] font-semibold text-[#A7F432]">
-                  Commission paid to Company Khata: -{formatINR(acceptedTrip.commissionDeducted)}
-                </p>
-              )}
-            </div>
-            <div className="font-mono text-xl font-bold tabular-nums text-[#A7F432]">
-              {formatINR(acceptedTrip.myBidFare ?? acceptedTrip.offeredFare)}
-            </div>
-          </div>
+      {/* Currently Accepted Driver Trip with Auto Google Maps Navigation & Swipe Steps */}
+      {acceptedTrip && (() => {
+        const phase = acceptedTrip.tripPhase ?? 'to_pickup';
+        const fareAmount = acceptedTrip.myBidFare ?? acceptedTrip.offeredFare;
+        const estCompanyFee = autoDeductCommission
+          ? Math.round((fareAmount * commissionPct) / 100)
+          : 0;
+        const estTax = Math.round((fareAmount * totalTaxPct) / 100);
+        const estNet = Math.max(0, fareAmount - estCompanyFee - estTax);
 
-          <button
-            type="button"
-            onClick={() => onCompleteDriverTrip(acceptedTrip.id)}
-            className="mt-4 min-h-[44px] w-full rounded-xl bg-[#A7F432] px-4 text-sm font-bold text-slate-900 transition-colors hover:bg-[#95E31F] cursor-pointer"
-          >
-            Complete Trip &amp; Credit {formatINR(acceptedTrip.myBidFare ?? acceptedTrip.offeredFare)}
-          </button>
-        </div>
-      )}
+        const targetLat =
+          phase === 'to_drop'
+            ? acceptedTrip.dropLat
+            : acceptedTrip.pickupLat;
+        const targetLng =
+          phase === 'to_drop'
+            ? acceptedTrip.dropLng
+            : acceptedTrip.pickupLng;
+        const targetName =
+          phase === 'to_drop'
+            ? acceptedTrip.dropName
+            : acceptedTrip.pickupName;
+        const mapsUrl =
+          targetLat != null && targetLng != null
+            ? `https://www.google.com/maps/dir/?api=1&destination=${targetLat},${targetLng}&travelmode=driving`
+            : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+                targetName
+              )}&travelmode=driving`;
+
+        return (
+          <div className="rounded-2xl border-2 border-[#A7F432] bg-slate-950 p-4 text-white space-y-3.5 shadow-lg">
+            {/* Phase Progress Dots */}
+            <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider">
+              <span
+                className={
+                  phase === 'to_pickup' ? 'text-[#A7F432]' : 'text-slate-400'
+                }
+              >
+                1. Pickup
+              </span>
+              <span className="h-px flex-1 bg-slate-800" />
+              <span
+                className={
+                  phase === 'arrived_pickup' ? 'text-[#A7F432]' : 'text-slate-400'
+                }
+              >
+                2. Sawari
+              </span>
+              <span className="h-px flex-1 bg-slate-800" />
+              <span
+                className={
+                  phase === 'to_drop' ? 'text-[#A7F432]' : 'text-slate-400'
+                }
+              >
+                3. Drop-off
+              </span>
+            </div>
+
+            {/* Route & Passenger Summary */}
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#A7F432]">
+                  <Navigation className="h-3.5 w-3.5" />
+                  {phase === 'to_pickup'
+                    ? 'Auto Navigation → Passenger Pickup'
+                    : phase === 'arrived_pickup'
+                    ? 'Arrived at Pickup — Swipe to Start Drop-off'
+                    : 'Auto Navigation → Destination Drop-off'}
+                </div>
+                <h3 className="mt-1 font-display text-base font-extrabold leading-snug">
+                  {acceptedTrip.pickupName} → {acceptedTrip.dropName}
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-300">
+                  {acceptedTrip.riderName} · {acceptedTrip.distanceKm} km ·{' '}
+                  <span className="font-semibold text-white">
+                    {formatDriverPaymentLabel(acceptedTrip.paymentMethod)}
+                  </span>
+                </p>
+              </div>
+              <div className="text-right shrink-0">
+                <div className="font-mono text-xl font-extrabold tabular-nums text-[#A7F432]">
+                  {formatINR(fareAmount)}
+                </div>
+                <div className="font-mono text-[10px] text-slate-400">
+                  Net: {formatINR(estNet)}
+                </div>
+              </div>
+            </div>
+
+            {/* Separate Auto-Cut Preview Strip */}
+            <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-800 bg-slate-900/90 p-2.5 text-[11px]">
+              <div>
+                <span className="text-slate-400">Company Khata ({commissionPct}%)</span>
+                <div className="font-mono font-bold text-emerald-400">
+                  -{formatINR(estCompanyFee)}
+                </div>
+              </div>
+              <div>
+                <span className="text-slate-400">Govt Tax Khata ({totalTaxPct}%)</span>
+                <div className="font-mono font-bold text-amber-400">
+                  -{formatINR(estTax)}
+                </div>
+              </div>
+            </div>
+
+            {/* Google Maps Live Turn-by-Turn Launch Row */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  onNavigateMapToStop(
+                    acceptedTrip,
+                    phase === 'to_drop' ? 'to_drop' : 'to_pickup'
+                  )
+                }
+                className="flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-bold text-white hover:border-[#A7F432] cursor-pointer"
+              >
+                <MapPin className="h-3.5 w-3.5 text-[#A7F432]" />
+                Show on Map
+              </button>
+              <a
+                href={mapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white hover:bg-blue-500"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                {phase === 'to_drop' ? 'Google Maps (Drop)' : 'Google Maps (Pickup)'}
+              </a>
+            </div>
+
+            {/* Tactile Swipe Controls for Each Stage */}
+            {phase === 'to_pickup' && (
+              <SlideToConfirm
+                label="Slide: Main pickup par pohanch gaya"
+                tone="lime"
+                onConfirm={() => onAdvanceTripPhase(acceptedTrip.id, 'arrived_pickup')}
+              />
+            )}
+
+            {phase === 'arrived_pickup' && (
+              <SlideToConfirm
+                label="Slide: Sawari baith gayi → Drop-off shuru"
+                tone="amber"
+                onConfirm={() => onAdvanceTripPhase(acceptedTrip.id, 'to_drop')}
+              />
+            )}
+
+            {phase === 'to_drop' && (
+              <SlideToConfirm
+                label="Slide: Complete Karein → Payment Dikhayein"
+                tone="emerald"
+                onConfirm={() => onCompleteDriverTrip(acceptedTrip.id)}
+              />
+            )}
+          </div>
+        );
+      })()}
 
       {/* Cancellation Penalty & 2005+ Model Notice Banner */}
-      <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-900 space-y-1">
+      <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-900 space-y-1 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200">
         <div className="flex items-center justify-between font-bold">
           <span>⚠️ Driver Policy &amp; Cancellation Warning</span>
-          <span className="text-[10px] bg-amber-200 px-1.5 py-0.5 rounded text-amber-900">Model 2005+</span>
+          <span className="text-[10px] bg-amber-200 px-1.5 py-0.5 rounded text-amber-900 dark:bg-amber-900 dark:text-amber-100">Model 2005+</span>
         </div>
         <p className="text-[11px]">
           Ride accept karne ke baad be-waja cancel karne par <strong>Rs. 200 jurmana (penalty)</strong> lag sakta hai aur account suspension warning milti hai. Gadi Model 2005 ya is se latest honi chahiye.
@@ -524,14 +466,14 @@ export function DriverModePanel({
 
       {/* Incoming Rider Requests */}
       <div className="flex items-center justify-between px-0.5">
-        <h3 className="font-display text-sm font-bold text-slate-900">
+        <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
           Live Fare Requests ({isOnline ? visibleRequests.length : 0})
         </h3>
         {isOnline && (
           <button
             type="button"
             onClick={onRefreshRequests}
-            className="text-xs font-semibold text-slate-600 hover:text-slate-900 underline-offset-4 hover:underline cursor-pointer"
+            className="text-xs font-semibold text-slate-600 hover:text-slate-900 underline-offset-4 hover:underline dark:text-neutral-400 dark:hover:text-white cursor-pointer"
           >
             Load new requests
           </button>
@@ -539,9 +481,9 @@ export function DriverModePanel({
       </div>
 
       {!isOnline ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-8 text-center">
-          <p className="text-sm font-semibold text-slate-800">You are currently offline</p>
-          <p className="mt-1 text-xs text-slate-500">
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-8 text-center dark:border-neutral-700 dark:bg-neutral-900">
+          <p className="text-sm font-semibold text-slate-800 dark:text-white">You are currently offline</p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-neutral-400">
             Switch Online to start claiming rides and freight transport requests.
           </p>
           <button
@@ -553,12 +495,15 @@ export function DriverModePanel({
           </button>
         </div>
       ) : visibleRequests.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-8 text-center">
-          <p className="text-sm font-semibold text-slate-800">No open requests right now</p>
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-8 text-center dark:border-neutral-700 dark:bg-neutral-900">
+          <p className="text-sm font-semibold text-slate-800 dark:text-white">No open requests right now</p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-neutral-400">
+            City Ride radar ki had 3 km hai — City to City pure Pakistan se aa sakti hai.
+          </p>
           <button
             type="button"
             onClick={onRefreshRequests}
-            className="mt-3 min-h-[40px] rounded-xl bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+            className="mt-3 min-h-[40px] rounded-xl bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-[#A7F432] dark:text-slate-950 cursor-pointer"
           >
             Refresh Requests
           </button>
@@ -573,14 +518,14 @@ export function DriverModePanel({
             return (
               <article
                 key={req.id}
-                className="rounded-2xl border border-slate-200 bg-white p-4"
+                className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                      <span className="font-semibold text-slate-900">{req.riderName}</span>
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-neutral-400">
+                      <span className="font-semibold text-slate-900 dark:text-white">{req.riderName}</span>
                       <span aria-hidden="true">·</span>
-                      <span className="inline-flex items-center gap-0.5 text-slate-700">
+                      <span className="inline-flex items-center gap-0.5 text-slate-700 dark:text-neutral-200">
                         <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
                         {req.riderRating}
                       </span>
@@ -588,35 +533,35 @@ export function DriverModePanel({
                       <span>{vehicle.name}</span>
                     </div>
                     <div className="mt-2 space-y-1 text-xs">
-                      <div className="font-semibold text-slate-900">
+                      <div className="font-semibold text-slate-900 dark:text-white">
                         {req.pickupName} → {req.dropName}
                       </div>
-                      <div className="font-mono text-[11px] tabular-nums text-slate-500">
+                      <div className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-neutral-400">
                         {req.distanceKm} km trip · {req.pickupAwayKm} km away ·{' '}
-                        <span className="font-sans font-semibold text-slate-700">
+                        <span className="font-sans font-semibold text-slate-700 dark:text-neutral-200">
                           {formatDriverPaymentLabel(req.paymentMethod)}
                         </span>
                       </div>
                     </div>
                     {req.cargoLabel && (
-                      <p className="mt-1.5 text-xs font-medium text-slate-700">
+                      <p className="mt-1.5 text-xs font-medium text-slate-700 dark:text-neutral-200">
                         {req.cargoLabel}
                       </p>
                     )}
                     {req.note && (
-                      <p className="mt-1 text-xs text-slate-500">“{req.note}”</p>
+                      <p className="mt-1 text-xs text-slate-500 dark:text-neutral-400">“{req.note}”</p>
                     )}
                   </div>
 
                   <div className="text-right shrink-0">
-                    <div className="font-mono text-lg font-bold tabular-nums text-slate-900">
+                    <div className="font-mono text-lg font-bold tabular-nums text-slate-900 dark:text-white">
                       {formatINR(req.offeredFare)}
                     </div>
-                    <div className="text-[11px] text-slate-500">
+                    <div className="text-[11px] text-slate-500 dark:text-neutral-400">
                       Est. {formatINR(req.recommendedFare)}
                     </div>
                     {autoDeductCommission && (
-                      <div className="mt-0.5 font-mono text-[10px] font-semibold text-amber-700">
+                      <div className="mt-0.5 font-mono text-[10px] font-semibold text-amber-700 dark:text-amber-400">
                         Fee: -{formatINR(Math.round((req.offeredFare * commissionPct) / 100))}
                       </div>
                     )}
@@ -705,7 +650,7 @@ export function DriverModePanel({
                     <button
                       type="button"
                       onClick={() => setOpenCounterId(req.id)}
-                      className="min-h-[42px] rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+                      className="min-h-[42px] rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100 dark:hover:bg-neutral-700 whitespace-nowrap cursor-pointer"
                     >
                       Bid Higher
                     </button>
@@ -713,7 +658,7 @@ export function DriverModePanel({
                       type="button"
                       onClick={() => onDeclineRequest(req.id)}
                       aria-label="Skip request"
-                      className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                      className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600 dark:border-neutral-700 dark:text-neutral-400 dark:hover:border-red-800 dark:hover:bg-red-950/60 dark:hover:text-red-400 cursor-pointer"
                     >
                       <X className="h-4 w-4" />
                     </button>

@@ -18,7 +18,23 @@ export interface DriverPaymentAccounts {
 
 export type AppSection = 'ride' | 'intercity' | 'freight' | 'driver' | 'history' | 'admin';
 
-export type CityId = 'arifwala' | 'lahore' | 'karachi' | 'islamabad' | 'delhi' | 'mumbai' | 'bengaluru';
+export type CityId =
+  | 'arifwala'
+  | 'lahore'
+  | 'karachi'
+  | 'islamabad'
+  | 'multan'
+  | 'faisalabad'
+  | 'peshawar'
+  | 'quetta'
+  | 'dubai'
+  | 'riyadh'
+  | 'istanbul'
+  | 'london'
+  | 'newyork'
+  | 'delhi'
+  | 'mumbai'
+  | 'bengaluru';
 
 export type BookingStage = 'draft' | 'bidding' | 'active' | 'completed';
 
@@ -68,6 +84,7 @@ export interface CityLocation {
 export interface WorldRegionPreset {
   id: string;
   label: string;
+  group?: 'global' | 'pakistan' | 'world';
   center: { lat: number; lng: number };
   zoom: number;
   pickup?: CityLocation;
@@ -198,6 +215,10 @@ export interface DriverRequestItem {
   vehicleId: VehicleId;
   pickupName: string;
   dropName: string;
+  pickupLat?: number;
+  pickupLng?: number;
+  dropLat?: number;
+  dropLng?: number;
   distanceKm: number;
   pickupAwayKm: number;
   offeredFare: number;
@@ -206,8 +227,11 @@ export interface DriverRequestItem {
   note?: string;
   cargoLabel?: string;
   status: 'open' | 'bid_sent' | 'accepted' | 'declined';
+  tripPhase?: 'to_pickup' | 'arrived_pickup' | 'to_drop' | 'completed';
   myBidFare?: number;
   commissionDeducted?: number;
+  taxDeducted?: number;
+  netDriverEarning?: number;
   createdAt: number;
 }
 
@@ -311,4 +335,44 @@ export interface CompanyLedgerEntry {
   source: 'city_ride' | 'intercity' | 'radar';
   date: string;
   timestamp: number;
+}
+
+export interface GovTaxLedgerEntry {
+  id: string;
+  title: string;
+  driverName: string;
+  grossFare: number;
+  praTaxPct: number;
+  praTaxAmount: number;
+  whtTaxPct: number;
+  whtTaxAmount: number;
+  fedTaxPct: number;
+  fedTaxAmount: number;
+  totalTaxAmount: number;
+  source: 'city_ride' | 'intercity' | 'radar';
+  date: string;
+  timestamp: number;
+}
+
+export interface DriverSettlementReceipt {
+  rideId: string;
+  riderName: string;
+  pickupName: string;
+  dropName: string;
+  distanceKm: number;
+  paymentMethod: PaymentMethod;
+  grossFare: number;
+  companyCommissionPct: number;
+  companyCommission: number;
+  praTaxPct: number;
+  praTaxAmount: number;
+  whtTaxPct: number;
+  whtTaxAmount: number;
+  fedTaxPct: number;
+  fedTaxAmount: number;
+  totalGovtTax: number;
+  driverNetEarning: number;
+  companyKhataTotal: number;
+  govTaxKhataTotal: number;
+  completedAt: number;
 }

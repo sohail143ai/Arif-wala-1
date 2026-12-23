@@ -23,11 +23,21 @@ interface ActiveRidePanelProps {
 }
 
 const QUICK_MESSAGES = [
+  "I'm outside",
+  'Wait two minutes',
   'I am waiting at the main gate',
   'How many minutes away?',
-  'Please turn on AC',
-  'I have luggage with me',
 ];
+
+const CANCEL_REASONS = [
+  'Changed my mind',
+  'Driver asked to cancel',
+  'Wait time is too long',
+  'Wrong pickup location',
+  'Other',
+];
+
+const RATING_TAGS = ['Clean car', 'Polite driver', 'Safe driving', 'On time'];
 
 const STEP_COPY: Record<ActiveTripStep, { title: string; subtitle: string; cta?: string }> = {
   en_route: {
@@ -65,7 +75,12 @@ export function ActiveRidePanel({
   const [copiedLink, setCopiedLink] = useState(false);
   const [draftMsg, setDraftMsg] = useState('');
   const [rating, setRating] = useState(5);
+  const [ratingTags, setRatingTags] = useState<string[]>([]);
+  const [ratingComment, setRatingComment] = useState('');
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelReason, setCancelReason] = useState(CANCEL_REASONS[0]);
+  const [problemText, setProblemText] = useState('');
+  const [problemSent, setProblemSent] = useState(false);
 
   // 3-minute waiting timer state for 'arrived' step
   const [waitingSeconds, setWaitingSeconds] = useState(0);
@@ -366,7 +381,36 @@ export function ActiveRidePanel({
             </button>
             <div className="flex items-center justify-between rounded-xl bg-red-600 px-3.5 py-2.5 font-semibold text-white">
               <span>Emergency Helpline</span>
-              <span className="font-mono text-sm">112</span>
+              <span className="font-mono text-sm">1122</span>
+            </div>
+            <div className="border-t border-red-200 pt-2">
+              <div className="mb-1 text-[11px] font-bold text-red-900">Report a problem</div>
+              {problemSent ? (
+                <div className="rounded-xl bg-white px-3 py-2 text-[11px] font-semibold text-emerald-700 border border-emerald-200">
+                  Report submitted. Safety team notified.
+                </div>
+              ) : (
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={problemText}
+                    onChange={(e) => setProblemText(e.target.value)}
+                    placeholder="Masla likhein…"
+                    className="h-9 flex-1 rounded-lg border border-red-200 bg-white px-2.5 text-xs text-slate-900 outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!problemText.trim()) return;
+                      setProblemText('');
+                      setProblemSent(true);
+                    }}
+                    className="min-h-[36px] rounded-lg bg-red-700 px-3 text-xs font-bold text-white cursor-pointer"
+                  >
+                    Send
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -436,6 +480,36 @@ export function ActiveRidePanel({
               </button>
             ))}
           </div>
+          <div className="mb-3 flex flex-wrap justify-center gap-1.5">
+            {RATING_TAGS.map((tag) => {
+              const active = ratingTags.includes(tag);
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() =>
+                    setRatingTags((prev) =>
+                      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+                    )
+                  }
+                  className={`min-h-[32px] rounded-lg border px-2.5 text-[11px] font-semibold cursor-pointer ${
+                    active
+                      ? 'border-slate-900 bg-slate-900 text-[#A7F432]'
+                      : 'border-slate-200 bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  {tag}
+                </button>
+              );
+            })}
+          </div>
+          <textarea
+            rows={2}
+            value={ratingComment}
+            onChange={(e) => setRatingComment(e.target.value)}
+            placeholder="Optional comment…"
+            className="mb-3 w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-900 outline-none focus:border-slate-900"
+          />
           <button
             type="button"
             onClick={() => onCompleteWithRating(rating)}
@@ -471,10 +545,27 @@ export function ActiveRidePanel({
           ) : (
             <div className="flex flex-col gap-2 rounded-xl border border-red-200 bg-red-50 p-3">
               <div className="text-xs font-bold text-red-900">
-                ⚠️ Customer Cancellation Warning &amp; Jurmana (Penalty):
+                Cancel ride — reason chunein
+              </div>
+              <div className="space-y-1.5">
+                {CANCEL_REASONS.map((r) => (
+                  <label
+                    key={r}
+                    className="flex items-center gap-2 rounded-lg bg-white px-2.5 py-2 text-xs text-slate-800 border border-red-100 cursor-pointer"
+                  >
+                    <input
+                      type="radio"
+                      name="cancel-reason"
+                      checked={cancelReason === r}
+                      onChange={() => setCancelReason(r)}
+                      className="accent-red-600"
+                    />
+                    <span>{r}</span>
+                  </label>
+                ))}
               </div>
               <div className="text-[11px] text-red-800">
-                Driver ke accept karne ke baad be-waja ride cancel karne par <strong>Rs. 200 jurmana (penalty)</strong> charge hoga. Kya aap waqai cancel karna chahte hain?
+                Driver ke accept karne ke baad be-waja ride cancel karne par <strong>Rs. 200 jurmana (penalty)</strong> charge ho sakta hai.
               </div>
               <div className="flex items-center gap-2 pt-1">
                 <button
@@ -482,7 +573,7 @@ export function ActiveRidePanel({
                   onClick={onCancelRide}
                   className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 cursor-pointer"
                 >
-                  Yes, Cancel Ride
+                  Confirm Cancel
                 </button>
                 <button
                   type="button"

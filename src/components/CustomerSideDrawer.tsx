@@ -1,0 +1,485 @@
+import { useEffect, useState } from 'react';
+import {
+  Ambulance,
+  Car,
+  ChevronDown,
+  ChevronRight,
+  Compass,
+  Flame,
+  Headphones,
+  MapPin,
+  MessageSquareWarning,
+  PhoneCall,
+  Settings,
+  ShieldAlert,
+  ShieldCheck,
+  Truck,
+  User,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { AppSection, CustomerProfile } from '../types/ride';
+import { formatINR } from '../utils/fare';
+import { AccountScreenTab } from './CustomerAccountScreens';
+
+export type CustomerRideTier = 'economy' | 'comfort' | 'premium';
+
+interface CustomerSideDrawerProps {
+  open: boolean;
+  onClose: () => void;
+  activeSection: AppSection;
+  onSelectSection: (section: AppSection) => void;
+  onOpenWallet: () => void;
+  onOpenCustomerSignUp: () => void;
+  onSwitchToDriverMode: () => void;
+  customerProfile: CustomerProfile;
+  walletBalance: number;
+  rideTier: CustomerRideTier;
+  onChangeRideTier: (tier: CustomerRideTier) => void;
+  locationLabel?: string;
+  currentCityLabel?: string;
+  onOpenCityMenu: () => void;
+  onOpenAccountTab: (tab: AccountScreenTab) => void;
+  userCoords?: { lat: number; lng: number } | null;
+  onNotify: (msg: string) => void;
+}
+
+export function CustomerSideDrawer({
+  open,
+  onClose,
+  activeSection,
+  onSelectSection,
+  onOpenWallet,
+  onOpenCustomerSignUp,
+  onSwitchToDriverMode,
+  customerProfile,
+  walletBalance,
+  rideTier,
+  onChangeRideTier,
+  locationLabel,
+  currentCityLabel,
+  onOpenCityMenu,
+  onOpenAccountTab,
+  userCoords,
+  onNotify,
+}: CustomerSideDrawerProps) {
+  const [sosOpen, setSosOpen] = useState(false);
+  const [tierOpen, setTierOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [open, onClose]);
+
+  const smsBody = encodeURIComponent(
+    userCoords
+      ? `EMERGENCY! I need immediate help. Location: ${locationLabel || 'Pakistan'} (https://maps.google.com/?q=${userCoords.lat.toFixed(5)},${userCoords.lng.toFixed(5)})`
+      : `EMERGENCY! I need immediate help. Location: ${locationLabel || 'Pakistan'}`
+  );
+
+  const menuItems: Array<{
+    id: string;
+    label: string;
+    meta?: string;
+    Icon: typeof Car;
+    active: boolean;
+    onClick: () => void;
+  }> = [
+    {
+      id: 'ride',
+      label: 'City Ride',
+      Icon: Car,
+      active: activeSection === 'ride',
+      onClick: () => {
+        onSelectSection('ride');
+        onClose();
+      },
+    },
+    {
+      id: 'intercity',
+      label: 'City to City',
+      Icon: Compass,
+      active: activeSection === 'intercity',
+      onClick: () => {
+        onSelectSection('intercity');
+        onClose();
+      },
+    },
+    {
+      id: 'freight',
+      label: 'Courier',
+      Icon: Truck,
+      active: activeSection === 'freight',
+      onClick: () => {
+        onSelectSection('freight');
+        onClose();
+      },
+    },
+    {
+      id: 'support',
+      label: 'Support',
+      Icon: Headphones,
+      active: false,
+      onClick: () => {
+        onOpenAccountTab('help');
+        onClose();
+      },
+    },
+    {
+      id: 'wallet',
+      label: 'Wallet',
+      meta: formatINR(walletBalance),
+      Icon: Wallet,
+      active: activeSection === 'history',
+      onClick: () => {
+        onOpenWallet();
+        onClose();
+      },
+    },
+  ];
+
+  const emergencyServices = [
+    {
+      id: 'ambulance',
+      label: 'Ambulance / Rescue',
+      number: '1122',
+      Icon: Ambulance,
+      colorClass: 'text-red-600 bg-red-50',
+      href: 'tel:1122',
+    },
+    {
+      id: 'fire',
+      label: 'Fire Brigade',
+      number: '16',
+      Icon: Flame,
+      colorClass: 'text-orange-600 bg-orange-50',
+      href: 'tel:16',
+    },
+    {
+      id: 'police',
+      label: 'Emergency Police',
+      number: '15',
+      Icon: ShieldAlert,
+      colorClass: 'text-blue-700 bg-blue-50',
+      href: 'tel:15',
+    },
+    {
+      id: 'sms',
+      label: 'Emergency SMS',
+      number: 'Send',
+      Icon: MessageSquareWarning,
+      colorClass: 'text-slate-900 bg-amber-100',
+      href: `sms:?body=${smsBody}`,
+    },
+  ];
+
+  const rideTiers: Array<{
+    id: CustomerRideTier;
+    label: string;
+    subtitle: string;
+  }> = [
+    { id: 'economy', label: 'Economy Ride', subtitle: 'Affordable everyday ride' },
+    { id: 'comfort', label: 'Comfort Ride', subtitle: 'AC car · Spacious seating' },
+    { id: 'premium', label: 'Premium Ride', subtitle: 'Executive car · Top drivers' },
+  ];
+
+  const activeTierLabel =
+    rideTiers.find((t) => t.id === rideTier)?.label ?? 'Economy Ride';
+
+  return (
+    <div
+      className={`fixed inset-0 z-50 transition-opacity duration-200 ${
+        open ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
+      }`}
+      aria-hidden={!open}
+    >
+      {/* Backdrop */}
+      <button
+        type="button"
+        aria-label="Close side menu"
+        onClick={onClose}
+        className="absolute inset-0 bg-slate-950/45 backdrop-blur-[2px] cursor-pointer"
+      />
+
+      {/* Slide-out Side Drawer */}
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-label="Customer menu"
+        className={`relative z-10 flex h-full w-[296px] max-w-[86vw] flex-col bg-white shadow-2xl transition-transform duration-200 ease-out motion-reduce:transition-none ${
+          open ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        {/* Top Profile / Sign Up Header */}
+        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-4">
+          <button
+            type="button"
+            onClick={() => {
+              onOpenCustomerSignUp();
+              onClose();
+            }}
+            className="flex min-w-0 flex-1 items-center gap-3 text-left transition-opacity hover:opacity-80 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+          >
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-100 text-slate-600 ring-1 ring-slate-200">
+              {customerProfile.photoDataUrl ? (
+                <img
+                  src={customerProfile.photoDataUrl}
+                  alt={customerProfile.fullName || 'Customer'}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <User className="h-6 w-6" />
+              )}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-display text-sm font-bold text-slate-900">
+                {customerProfile.fullName?.trim() || 'Sign Up'}
+              </span>
+              <span className="mt-0.5 flex items-center gap-1 truncate text-xs text-slate-500">
+                {customerProfile.status === 'verified' ? (
+                  <>
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    <span className="truncate font-medium text-emerald-700">
+                      Verified
+                    </span>
+                  </>
+                ) : (
+                  <span>Tap to sign up</span>
+                )}
+              </span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close menu"
+            className="ml-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Ordered Menu List: City Ride, City to City, Courier, Support, Wallet, SOS/SMS */}
+        <nav
+          aria-label="Customer side navigation"
+          className="panel-scroll flex-1 overflow-y-auto px-2.5 py-3"
+        >
+          <div className="space-y-1">
+            {menuItems.map(({ id, label, meta, Icon, active, onClick }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={onClick}
+                className={`flex min-h-[50px] w-full items-center justify-between gap-3 rounded-xl px-3 text-sm transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-slate-100 font-bold text-slate-900'
+                    : 'font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+              >
+                <span className="flex items-center gap-3 whitespace-nowrap">
+                  <span
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                      active
+                        ? 'bg-[#A7F432] text-slate-900'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    <Icon className="h-4.5 w-4.5" strokeWidth={active ? 2.4 : 2} />
+                  </span>
+                  <span>{label}</span>
+                </span>
+                {meta ? (
+                  <span className="font-mono text-xs font-semibold tabular-nums text-slate-600">
+                    {meta}
+                  </span>
+                ) : (
+                  <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                )}
+              </button>
+            ))}
+
+            {/* Pakistan Cities, Gaon, Mohalla & Gali Menu */}
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenCityMenu();
+              }}
+              className="flex min-h-[50px] w-full items-center justify-between gap-3 rounded-xl px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+            >
+              <span className="flex items-center gap-3 whitespace-nowrap">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#01411C]/10 text-[#01411C]">
+                  <MapPin className="h-4.5 w-4.5" />
+                </span>
+                <span>City, Gaon &amp; Area</span>
+              </span>
+              <span className="flex items-center gap-1 text-xs font-semibold text-slate-600 max-w-[100px]">
+                <span className="truncate">{currentCityLabel || 'Pakistan'}</span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+              </span>
+            </button>
+
+            {/* Account & Settings (Edit profile, Language, Dark mode, Saved places, Privacy, Payments) */}
+            <button
+              type="button"
+              onClick={() => {
+                onOpenAccountTab('settings');
+                onClose();
+              }}
+              className="flex min-h-[50px] w-full items-center justify-between gap-3 rounded-xl px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+            >
+              <span className="flex items-center gap-3 whitespace-nowrap">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
+                  <Settings className="h-4.5 w-4.5" />
+                </span>
+                <span>Settings</span>
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+            </button>
+
+            {/* Ride Tier Selector: Economy Ride, Comfort Ride, Premium Ride */}
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setTierOpen((v) => !v)}
+                aria-expanded={tierOpen}
+                className="flex min-h-[50px] w-full items-center justify-between gap-3 rounded-xl px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+              >
+                <span className="flex items-center gap-3 whitespace-nowrap">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
+                    <Car className="h-4.5 w-4.5" />
+                  </span>
+                  <span>Ride Class</span>
+                </span>
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                  <span className="whitespace-nowrap">
+                    {activeTierLabel.replace(' Ride', '')}
+                  </span>
+                  <ChevronDown
+                    className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
+                      tierOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </span>
+              </button>
+
+              {tierOpen && (
+                <div className="mt-1.5 ml-3 mr-1 space-y-1.5 border-l border-slate-200 pl-3">
+                  {rideTiers.map((tier) => {
+                    const selected = rideTier === tier.id;
+                    return (
+                      <button
+                        key={tier.id}
+                        type="button"
+                        onClick={() => {
+                          onChangeRideTier(tier.id);
+                          onNotify(`${tier.label} selected`);
+                        }}
+                        className={`flex min-h-[46px] w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer ${
+                          selected
+                            ? 'border-slate-900 bg-slate-900 text-white'
+                            : 'border-slate-200 bg-white text-slate-800 hover:border-slate-900'
+                        }`}
+                      >
+                        <span className="min-w-0">
+                          <span className="block text-xs font-bold leading-tight">
+                            {tier.label}
+                          </span>
+                          <span
+                            className={`mt-0.5 block text-[10px] leading-tight ${
+                              selected ? 'text-slate-300' : 'text-slate-500'
+                            }`}
+                          >
+                            {tier.subtitle}
+                          </span>
+                        </span>
+                        {selected && (
+                          <span className="shrink-0 text-[11px] font-bold text-[#A7F432]">
+                            Active
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* SOS / Emergency SMS Button inside Side Menu */}
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setSosOpen((v) => !v)}
+                aria-expanded={sosOpen}
+                className="flex min-h-[50px] w-full items-center justify-between gap-3 rounded-xl px-3 text-sm font-bold text-red-700 transition-colors hover:bg-red-50 cursor-pointer"
+              >
+                <span className="flex items-center gap-3 whitespace-nowrap">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-red-600 text-white">
+                    <ShieldAlert className="h-4.5 w-4.5" strokeWidth={2.4} />
+                  </span>
+                  <span>SOS / SMS Emergency</span>
+                </span>
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 text-red-500 transition-transform ${
+                    sosOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {sosOpen && (
+                <div className="mt-1.5 ml-3 mr-1 space-y-1.5 border-l border-red-200 pl-3">
+                  {emergencyServices.map(({ id, label, number, Icon, colorClass, href }) => (
+                    <a
+                      key={id}
+                      href={href}
+                      onClick={() =>
+                        onNotify(
+                          id === 'sms'
+                            ? 'Opening Emergency SMS with your location…'
+                            : `Calling ${label} (${number})…`
+                        )
+                      }
+                      className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900 transition-colors hover:border-red-300 hover:bg-red-50/40"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${colorClass}`}
+                        >
+                          <Icon className="h-4 w-4" />
+                        </span>
+                        <span className="truncate">{label}</span>
+                      </span>
+                      <span className="inline-flex shrink-0 items-center gap-1 font-mono text-xs font-bold text-slate-700">
+                        {id !== 'sms' && <PhoneCall className="h-3 w-3 text-red-600" />}
+                        {number}
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </nav>
+
+        {/* Bottom Pinned Driver Mode Switch */}
+        <div className="border-t border-slate-200 bg-white p-4">
+          <button
+            type="button"
+            onClick={() => {
+              onSwitchToDriverMode();
+              onClose();
+            }}
+            className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-[#A7F432] px-4 font-display text-sm font-extrabold text-slate-900 transition-colors hover:bg-[#95E31F] active:scale-[0.98] cursor-pointer"
+          >
+            Driver mode
+          </button>
+        </div>
+      </aside>
+    </div>
+  );
+}

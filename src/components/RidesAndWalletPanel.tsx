@@ -251,7 +251,7 @@ export function RidesAndWalletPanel({
           <div className="rounded-2xl bg-slate-900 p-5 text-white">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-slate-300">
-                Arifwala Wallet Balance
+                Pakistan Ride Wallet Balance
               </span>
               <Wallet className="h-4 w-4 text-[#A7F432]" />
             </div>

@@ -19,7 +19,7 @@ export function PlaceSearchInput({
   label,
   value,
   quickLocations,
-  placeholder = 'Search any place or city worldwide…',
+  placeholder = 'Search any city, chowk, or road in Pakistan…',
   onFocusField,
   onSelect,
 }: PlaceSearchInputProps) {
