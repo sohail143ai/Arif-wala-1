@@ -8,6 +8,7 @@ import {
   Flame,
   Headphones,
   Info,
+  LogOut,
   MapPin,
   MessageSquareWarning,
   PhoneCall,
@@ -44,6 +45,8 @@ interface CustomerSideDrawerProps {
   onOpenCityMenu: () => void;
   onOpenAccountTab: (tab: AccountScreenTab) => void;
   userCoords?: { lat: number; lng: number } | null;
+  authEmail?: string | null;
+  onSignOut?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -65,6 +68,8 @@ export function CustomerSideDrawer({
   onOpenCityMenu,
   onOpenAccountTab,
   userCoords,
+  authEmail,
+  onSignOut,
   onNotify,
 }: CustomerSideDrawerProps) {
   const [sosOpen, setSosOpen] = useState(false);
@@ -263,7 +268,7 @@ export function CustomerSideDrawer({
                     </span>
                   </>
                 ) : (
-                  <span>Tap to sign up</span>
+                  <span className="truncate">{authEmail || 'Tap to sign up'}</span>
                 )}
               </span>
             </span>
@@ -509,8 +514,8 @@ export function CustomerSideDrawer({
           </div>
         </div>
 
-        {/* Bottom Pinned Driver Mode Switch */}
-        <div className="border-t border-slate-200 bg-white p-4 space-y-2.5">
+        {/* Bottom Pinned Driver Mode Switch & Sign Out */}
+        <div className="border-t border-slate-200 bg-white p-4 space-y-2">
           <PWAInstallButton />
           <button
             type="button"
@@ -518,10 +523,23 @@ export function CustomerSideDrawer({
               onSwitchToDriverMode();
               onClose();
             }}
-            className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-[#A7F432] px-4 font-display text-sm font-extrabold text-slate-900 transition-colors hover:bg-[#95E31F] active:scale-[0.98] cursor-pointer"
+            className="flex min-h-[46px] w-full items-center justify-center rounded-xl bg-[#A7F432] px-4 font-display text-sm font-extrabold text-slate-900 transition-colors hover:bg-[#95E31F] active:scale-[0.98] cursor-pointer"
           >
             Driver mode
           </button>
+          {onSignOut && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onSignOut();
+              }}
+              className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 text-xs font-bold text-slate-700 transition-colors hover:bg-red-50 hover:text-red-700 hover:border-red-200 cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sign Out
+            </button>
+          )}
         </div>
       </aside>
     </div>

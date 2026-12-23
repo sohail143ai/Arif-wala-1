@@ -108,14 +108,68 @@ import {
 import { AdminLedgerPanel, DEFAULT_ADMIN_SETTINGS } from './components/AdminLedgerPanel';
 import { AppTafseelModal } from './components/AppTafseelModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { auth, testConnection } from './lib/firebase';
+import { ProtectedRoute } from './components/ProtectedRoute';
+import { AuthGateMode, AuthGateScreen, RegistrationDraft } from './components/AuthGateScreen';
+import { auth, signOutFirebase, testConnection } from './lib/firebase';
 import {
   fetchCloudAdminSettings,
+  fetchMyCustomerProfile,
+  fetchMyDriverProfile,
   recordCloudCommissionEntry,
   recordCloudRide,
   syncCustomerProfileToCloud,
   syncDriverProfileToCloud,
 } from './lib/firestoreService';
+
+const AUTH_PATHS = new Set(['/login', '/signin', '/register', '/signup', '/auth']);
+
+function isAuthPathname(pathname: string): boolean {
+  const normalized = pathname.toLowerCase().replace(/\/+$/, '') || '/';
+  return AUTH_PATHS.has(normalized);
+}
+
+function getSectionFromLocation(): AppSection {
+  if (typeof window === 'undefined') return 'ride';
+  const hash = window.location.hash.toLowerCase();
+  const params = new URLSearchParams(window.location.search);
+  const path = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+  if (hash === '#admin' || params.get('admin') === 'true' || params.get('admin') === '1' || path === '/admin') {
+    return 'admin';
+  }
+  const qSec = params.get('section')?.toLowerCase();
+  if (qSec === 'driver' || path === '/driver') return 'driver';
+  if (qSec === 'intercity' || path === '/intercity') return 'intercity';
+  if (qSec === 'freight' || path === '/freight') return 'freight';
+  if (qSec === 'history' || path === '/history') return 'history';
+  return 'ride';
+}
+
+function getRoutePathForSection(section: AppSection): string {
+  switch (section) {
+    case 'admin':
+      return '/admin';
+    case 'driver':
+      return '/driver';
+    case 'intercity':
+      return '/intercity';
+    case 'freight':
+      return '/freight';
+    case 'history':
+      return '/history';
+    case 'ride':
+    default:
+      return '/ride';
+  }
+}
+
+const SECTION_LABELS: Record<AppSection, string> = {
+  ride: 'City Ride booking',
+  intercity: 'City to City booking',
+  freight: 'Courier & Freight booking',
+  history: 'My Rides & Wallet',
+  driver: 'Driver Mode',
+  admin: 'Admin Panel',
+};
 
 const STORAGE_KEY = 'biddrive_pk_live_v1';
 
@@ -264,23 +318,140 @@ export default function App() {
       });
   }, [authReady, firebaseUser]);
 
-  // Active user role ('customer' | 'driver') & navigation state
-  const [userRole, setUserRole] = useState<UserRole>('customer');
-  const [activeSection, setActiveSection] = useState<AppSection>('ride');
+  // Active user role ('customer' | 'driver') & navigation / route-protection state
+  const initialRequestedSection = useMemo(() => getSectionFromLocation(), []);
+  const [userRole, setUserRole] = useState<UserRole>(
+    initialRequestedSection === 'driver' ? 'driver' : 'customer'
+  );
+  const [activeSection, setActiveSection] = useState<AppSection>(initialRequestedSection);
   const [previousSection, setPreviousSection] = useState<AppSection>('ride');
+  const [authMode, setAuthMode] = useState<AuthGateMode>(() => {
+    if (typeof window === 'undefined') return 'login';
+    const path = window.location.pathname.toLowerCase().replace(/\/+$/, '');
+    return path === '/register' || path === '/signup' ? 'register' : 'login';
+  });
+  const [authRedirectNotice, setAuthRedirectNotice] = useState<string | null>(null);
+  const intendedSectionRef = useRef<AppSection>(initialRequestedSection);
 
+  // Automatic route protection & redirect synchronization
   useEffect(() => {
-    const handleCheckAdminHash = () => {
+    if (!authReady) return;
+
+    const enforceRouteProtection = () => {
+      const currentPath = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
       const hash = window.location.hash.toLowerCase();
       const params = new URLSearchParams(window.location.search);
-      if (hash === '#admin' || params.get('admin') === 'true' || params.get('admin') === '1') {
+      const requested = getSectionFromLocation();
+
+      if (!firebaseUser) {
+        const isRegisterRoute =
+          currentPath === '/register' || currentPath === '/signup' || hash === '#/register';
+        const isExplicitAuthRoute = isAuthPathname(currentPath) || hash === '#/login' || hash === '#/register' || hash === '#/auth';
+
+        if (!isExplicitAuthRoute) {
+          intendedSectionRef.current = requested;
+          setAuthRedirectNotice(
+            `Please sign in or register to access ${SECTION_LABELS[requested]}.`
+          );
+          window.history.replaceState(null, '', '/login');
+          setAuthMode('login');
+        } else {
+          setAuthMode(isRegisterRoute ? 'register' : 'login');
+          if (hash === '#admin' || params.get('admin') === 'true') {
+            intendedSectionRef.current = 'admin';
+          }
+        }
+        return;
+      }
+
+      // User IS authenticated
+      setAuthRedirectNotice(null);
+      if (isAuthPathname(currentPath) || hash === '#/login' || hash === '#/register' || hash === '#/auth') {
+        const target = intendedSectionRef.current || 'ride';
+        setActiveSection(target);
+        setUserRole(target === 'driver' ? 'driver' : 'customer');
+        window.history.replaceState(null, '', getRoutePathForSection(target));
+        return;
+      }
+
+      if (hash === '#admin' || params.get('admin') === 'true' || params.get('admin') === '1' || currentPath === '/admin') {
         setActiveSection('admin');
+      } else if (currentPath === '/driver') {
+        setUserRole('driver');
+        setActiveSection('driver');
+      } else if (currentPath === '/intercity' || currentPath === '/freight' || currentPath === '/history' || currentPath === '/ride') {
+        const nextSec = currentPath.slice(1) as AppSection;
+        setUserRole('customer');
+        setActiveSection(nextSec);
       }
     };
-    handleCheckAdminHash();
-    window.addEventListener('hashchange', handleCheckAdminHash);
-    return () => window.removeEventListener('hashchange', handleCheckAdminHash);
-  }, []);
+
+    enforceRouteProtection();
+    window.addEventListener('popstate', enforceRouteProtection);
+    window.addEventListener('hashchange', enforceRouteProtection);
+    return () => {
+      window.removeEventListener('popstate', enforceRouteProtection);
+      window.removeEventListener('hashchange', enforceRouteProtection);
+    };
+  }, [authReady, firebaseUser]);
+
+  // Hydrate cloud customer/driver metadata once authenticated
+  useEffect(() => {
+    if (!authReady || !firebaseUser) return;
+    let active = true;
+
+    fetchMyCustomerProfile()
+      .then((cloudCust) => {
+        if (!active) return;
+        setCustomerProfile((prev) => ({
+          ...prev,
+          fullName: cloudCust?.fullName || prev.fullName || firebaseUser.displayName || '',
+          email: cloudCust?.email || prev.email || firebaseUser.email || '',
+          phone: cloudCust?.phone || prev.phone,
+          cnicNumber: cloudCust?.cnicNumber || prev.cnicNumber,
+          status:
+            prev.status === 'verified'
+              ? 'verified'
+              : cloudCust?.status && cloudCust.status !== 'unregistered'
+              ? cloudCust.status
+              : prev.status,
+        }));
+      })
+      .catch(() => {
+        if (!active) return;
+        setCustomerProfile((prev) => ({
+          ...prev,
+          fullName: prev.fullName || firebaseUser.displayName || '',
+          email: prev.email || firebaseUser.email || '',
+        }));
+      });
+
+    fetchMyDriverProfile()
+      .then((cloudDrv) => {
+        if (!active || !cloudDrv) return;
+        setDriverProfile((prev) => ({
+          ...prev,
+          fullName: cloudDrv.fullName || prev.fullName || firebaseUser.displayName || '',
+          phone: cloudDrv.phone || prev.phone,
+          city: cloudDrv.city || prev.city,
+          vehicleType: cloudDrv.vehicleType || prev.vehicleType,
+          vehicleModel: cloudDrv.vehicleModel || prev.vehicleModel,
+          plateNumber: cloudDrv.plateNumber || prev.plateNumber,
+          cnicNumber: cloudDrv.cnicNumber || prev.cnicNumber,
+          licenseNumber: cloudDrv.licenseNumber || prev.licenseNumber,
+          registrationStatus:
+            prev.registrationStatus === 'verified'
+              ? 'verified'
+              : cloudDrv.registrationStatus || prev.registrationStatus,
+          intercityCities: cloudDrv.intercityCities || prev.intercityCities,
+        }));
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [authReady, firebaseUser]);
 
   const [cityId, setCityId] = useState<CityId>('arifwala');
   const [activePresetId, setActivePresetId] = useState<string>('pakistan');
@@ -1116,7 +1287,7 @@ export default function App() {
     const onOnline = () => {
       setIsOnline(true);
       showNotice('Device is back online — checking location');
-      if (!liveTracking) {
+      if (!liveTracking && auth.currentUser) {
         locateDevice(true);
       }
     };
@@ -1329,7 +1500,97 @@ export default function App() {
     }
   };
 
+  const handleChangeAuthMode = useCallback((nextMode: AuthGateMode) => {
+    setAuthMode(nextMode);
+    const targetPath = nextMode === 'register' ? '/register' : '/login';
+    if (window.location.pathname !== targetPath) {
+      window.history.replaceState(null, '', targetPath);
+    }
+  }, []);
+
+  const handleAuthenticatedFromGate = useCallback(
+    async (draft?: RegistrationDraft) => {
+      setAuthRedirectNotice(null);
+      if (draft) {
+        if (draft.role === 'driver') {
+          const nextDriver: DriverRegistrationData = {
+            ...driverProfile,
+            fullName: draft.fullName,
+            phone: draft.phone,
+            city: draft.city || driverProfile.city,
+            vehicleType: draft.vehicleType || driverProfile.vehicleType,
+            vehicleModel: draft.vehicleModel || driverProfile.vehicleModel,
+          };
+          setDriverProfile(nextDriver);
+          setUserRole('driver');
+          setActiveSection('driver');
+          intendedSectionRef.current = 'driver';
+          window.history.replaceState(null, '', '/driver');
+          if (auth.currentUser) {
+            syncDriverProfileToCloud(nextDriver).catch(() => {});
+          }
+        } else {
+          const nextCustomer: CustomerProfile = {
+            ...customerProfile,
+            fullName: draft.fullName,
+            phone: draft.phone,
+            email: customerProfile.email || auth.currentUser?.email || '',
+          };
+          setCustomerProfile(nextCustomer);
+          setUserRole('customer');
+          setActiveSection('ride');
+          intendedSectionRef.current = 'ride';
+          window.history.replaceState(null, '', '/ride');
+          if (auth.currentUser && nextCustomer.status !== 'unregistered') {
+            syncCustomerProfileToCloud(nextCustomer).catch(() => {});
+          }
+        }
+        return;
+      }
+
+      const targetSection = intendedSectionRef.current || (userRole === 'driver' ? 'driver' : 'ride');
+      setActiveSection(targetSection);
+      if (targetSection === 'driver') {
+        setUserRole('driver');
+      } else if (targetSection !== 'admin') {
+        setUserRole('customer');
+      }
+      window.history.replaceState(null, '', getRoutePathForSection(targetSection));
+    },
+    [customerProfile, driverProfile, userRole]
+  );
+
+  const handleSignOut = useCallback(async () => {
+    stopWatcher();
+    setIsDrawerOpen(false);
+    setAccountTabOpen(null);
+    setShowCustomerSignUp(false);
+    setShowOnboarding(null);
+    setBookingStage('draft');
+    setDriverOffers([]);
+    setActiveRide(null);
+    setDriverHubOpen(null);
+    setDriverPaymentOpen(null);
+    setDriverSubView('home');
+    setUserRole('customer');
+    setActiveSection('ride');
+    intendedSectionRef.current = 'ride';
+    await signOutFirebase().catch(() => {});
+    window.history.replaceState(null, '', '/login');
+    setAuthMode('login');
+    setAuthRedirectNotice('You have been signed out. Sign in to access ride booking and your account.');
+    showNotice('Signed out');
+  }, [showNotice, stopWatcher]);
+
   const handleSelectSection = (section: AppSection) => {
+    if (!firebaseUser) {
+      intendedSectionRef.current = section;
+      setAuthRedirectNotice(`Please sign in or register to access ${SECTION_LABELS[section]}.`);
+      window.history.replaceState(null, '', '/login');
+      setAuthMode('login');
+      return;
+    }
+
     setIsDrawerOpen(false);
     if (section !== activeSection) {
       setPreviousSection(activeSection);
@@ -1342,6 +1603,7 @@ export default function App() {
       setShowBookingOptions(false);
       setUserRole('driver');
       setActiveSection('driver');
+      window.history.pushState(null, '', '/driver');
       return;
     }
 
@@ -1356,6 +1618,7 @@ export default function App() {
     setShowCustomerSignUp(false);
     setAccountTabOpen(null);
     setActiveSection(section);
+    window.history.pushState(null, '', getRoutePathForSection(section));
     if (section === 'ride' && (vehicleId === 'freight' || vehicleId === 'intercity')) {
       setVehicleId('mini');
     }
@@ -1472,6 +1735,13 @@ export default function App() {
   );
 
   const handleStartBidding = () => {
+    if (!firebaseUser) {
+      intendedSectionRef.current = activeSection;
+      setAuthRedirectNotice('Please sign in or register before booking a ride.');
+      window.history.replaceState(null, '', '/login');
+      setAuthMode('login');
+      return;
+    }
     let resolvedPickup = pickup;
     if (!hasValidLocation(resolvedPickup)) {
       if (userLocationInfo) {
@@ -1840,6 +2110,13 @@ export default function App() {
   );
 
   const handleDriverClaimFare = (reqId: string, fare: number) => {
+    if (!firebaseUser) {
+      intendedSectionRef.current = 'driver';
+      setAuthRedirectNotice('Please sign in or register to accept ride requests.');
+      window.history.replaceState(null, '', '/login');
+      setAuthMode('login');
+      return;
+    }
     const req = driverRequests.find((r) => r.id === reqId);
     if (
       req &&
@@ -2191,6 +2468,7 @@ export default function App() {
   };
 
   const handlePrimaryHeaderAction = () => {
+    if (!firebaseUser) return;
     if (userRole === 'driver') {
       setIsDriverOnline((v) => !v);
       return;
@@ -2210,8 +2488,35 @@ export default function App() {
   const cityVehicles = VEHICLE_OPTIONS.filter((v) => v.category === 'city');
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#F4F6F8] text-slate-900 transition-colors dark:bg-black dark:text-neutral-100 lg:h-screen lg:overflow-hidden">
-      {activeSection === 'admin' ? (
+    <>
+      {bannerNotice && (
+        <div
+          role="status"
+          className="fixed top-20 left-1/2 z-[100] -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-lg"
+        >
+          {bannerNotice}
+        </div>
+      )}
+      <ProtectedRoute
+        authReady={authReady}
+        isAuthenticated={Boolean(firebaseUser)}
+      fallback={
+        <AuthGateScreen
+          mode={authMode}
+          onChangeMode={handleChangeAuthMode}
+          selectedRole={userRole}
+          onSelectRole={(role) => {
+            setUserRole(role);
+            intendedSectionRef.current = role === 'driver' ? 'driver' : 'ride';
+          }}
+          redirectNotice={authRedirectNotice}
+          onAuthenticated={handleAuthenticatedFromGate}
+          onNotify={showNotice}
+        />
+      }
+    >
+      <div className="flex min-h-screen flex-col bg-[#F4F6F8] text-slate-900 transition-colors dark:bg-black dark:text-neutral-100 lg:h-screen lg:overflow-hidden">
+        {activeSection === 'admin' ? (
           <div className="flex-1 overflow-y-auto">
             <AdminLedgerPanel
               firebaseUser={firebaseUser}
@@ -2312,6 +2617,8 @@ export default function App() {
                   setCityMenuMode('city');
                   setShowCityMenu(true);
                 }}
+                authEmail={firebaseUser?.email}
+                onSignOut={handleSignOut}
                 onNotify={showNotice}
               />
             ) : (
@@ -2373,18 +2680,11 @@ export default function App() {
                     ? { lat: pickup.lat, lng: pickup.lng }
                     : { lat: 30.3753, lng: 69.3451 })
                 }
+                authEmail={firebaseUser?.email}
+                onSignOut={handleSignOut}
                 onNotify={showNotice}
               />
             )}
-
-        {bannerNotice && (
-          <div
-            role="status"
-            className="fixed top-20 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-lg"
-          >
-            {bannerNotice}
-          </div>
-        )}
 
         {showOnboarding && showOnboarding === userRole && (
           <OnboardingFlow
@@ -2665,13 +2965,9 @@ export default function App() {
                   setSavedPlaces([]);
                   setRideHistory([]);
                   setAccountTabOpen(null);
-                  setShowOnboarding('customer');
-                  showNotice('Account cleared');
+                  handleSignOut();
                 }}
-                onLogOut={() => {
-                  setAccountTabOpen(null);
-                  setShowOnboarding('customer');
-                }}
+                onLogOut={handleSignOut}
                 onBack={() => setAccountTabOpen(null)}
                 onNotify={showNotice}
                 onOpenTafseel={() => setShowTafseelModal(true)}
@@ -3319,7 +3615,9 @@ export default function App() {
         </main>
       </>
     )}
-    <OfflineIndicator />
-  </div>
+        <OfflineIndicator />
+      </div>
+      </ProtectedRoute>
+    </>
   );
 }

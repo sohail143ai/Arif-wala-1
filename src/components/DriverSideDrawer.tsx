@@ -12,6 +12,7 @@ import {
   Info,
   ListFilter,
   LocateFixed,
+  LogOut,
   MapPin,
   MessageSquare,
   Moon,
@@ -72,6 +73,8 @@ interface DriverSideDrawerProps {
   onChangeThemeMode: (mode: DriverThemeMode) => void;
   currentCityLabel?: string;
   onOpenCityMenu: () => void;
+  authEmail?: string | null;
+  onSignOut?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -102,6 +105,8 @@ export function DriverSideDrawer({
   onChangeThemeMode,
   currentCityLabel,
   onOpenCityMenu,
+  authEmail,
+  onSignOut,
   onNotify,
 }: DriverSideDrawerProps) {
   const [paymentsExpanded, setPaymentsExpanded] = useState(false);
@@ -264,6 +269,11 @@ export function DriverSideDrawer({
                   ? 'Submitted'
                   : 'Complete KYC'}
               </span>
+              {authEmail && (
+                <span className="mt-0.5 block truncate text-[10px] text-slate-400 dark:text-neutral-500">
+                  {authEmail}
+                </span>
+              )}
             </span>
           </button>
 
@@ -764,18 +774,31 @@ export function DriverSideDrawer({
           </div>
         </div>
 
-        {/* Bottom Pinned Switch: Passenger Mode */}
-        <div className="border-t border-slate-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-950">
+        {/* Bottom Pinned Switch: Passenger Mode & Sign Out */}
+        <div className="border-t border-slate-200 bg-white p-4 space-y-2 dark:border-neutral-800 dark:bg-neutral-950">
           <button
             type="button"
             onClick={() => {
               onSwitchToPassenger();
               onClose();
             }}
-            className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-[#A7F432] px-4 font-display text-sm font-extrabold text-slate-900 transition-colors hover:bg-[#95E31F] active:scale-[0.98] cursor-pointer"
+            className="flex min-h-[46px] w-full items-center justify-center rounded-xl bg-[#A7F432] px-4 font-display text-sm font-extrabold text-slate-900 transition-colors hover:bg-[#95E31F] active:scale-[0.98] cursor-pointer"
           >
             Passenger mode
           </button>
+          {onSignOut && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onSignOut();
+              }}
+              className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 text-xs font-bold text-slate-700 transition-colors hover:bg-red-50 hover:text-red-700 hover:border-red-200 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-red-950/40 dark:hover:text-red-300 cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sign Out
+            </button>
+          )}
         </div>
       </aside>
     </div>

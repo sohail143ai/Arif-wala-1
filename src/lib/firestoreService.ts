@@ -217,6 +217,51 @@ export async function syncCustomerProfileToCloud(profile: CustomerProfile): Prom
   }
 }
 
+export async function fetchMyCustomerProfile(): Promise<Partial<CustomerProfile> | null> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return null;
+  const path = `customerProfiles/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'customerProfiles', uid));
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    return {
+      fullName: String(d.fullName ?? ''),
+      phone: String(d.phone ?? ''),
+      email: String(d.email ?? ''),
+      cnicNumber: String(d.cnicNumber ?? ''),
+      status: (d.status as CustomerProfile['status']) ?? 'unregistered',
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function fetchMyDriverProfile(): Promise<Partial<DriverRegistrationData> | null> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return null;
+  const path = `driverProfiles/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'driverProfiles', uid));
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    return {
+      fullName: String(d.fullName ?? ''),
+      phone: String(d.phone ?? ''),
+      city: String(d.city ?? 'Arifwala'),
+      vehicleType: (d.vehicleType as DriverRegistrationData['vehicleType']) ?? 'mini',
+      vehicleModel: String(d.vehicleModel ?? ''),
+      plateNumber: String(d.plateNumber ?? ''),
+      cnicNumber: String(d.cnicNumber ?? ''),
+      licenseNumber: String(d.licenseNumber ?? ''),
+      registrationStatus: (d.registrationStatus as DriverRegistrationData['registrationStatus']) ?? 'draft',
+      intercityCities: Array.isArray(d.intercityCities) ? d.intercityCities : undefined,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
 export async function recordCloudCommissionEntry(entry: Omit<CompanyLedgerEntry, 'id' | 'date' | 'timestamp'>): Promise<void> {
   const uid = auth.currentUser?.uid;
   if (!uid || entry.commissionAmount <= 0) return;
