@@ -339,7 +339,10 @@ export function DriverProfileHub({
           <div className="rounded-2xl border border-slate-200 bg-white p-4">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="font-display text-base font-bold text-slate-900">
+                <p className="text-[11px] font-bold tracking-wide text-emerald-700">
+                  Welcome to Arifwala
+                </p>
+                <h2 className="mt-0.5 font-display text-base font-bold text-slate-900">
                   Online Driver Registration
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500">

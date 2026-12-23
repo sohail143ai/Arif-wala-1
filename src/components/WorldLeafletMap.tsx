@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
+  AlertTriangle,
   Compass,
   Loader2,
   LocateFixed,
@@ -11,6 +12,7 @@ import {
   Trash2,
   Wifi,
   WifiOff,
+  X,
 } from 'lucide-react';
 import {
   ActiveRide,
@@ -25,6 +27,25 @@ import {
 import { PAKISTAN_MAP_HUBS } from '../data/mockData';
 import { formatDevicePlaceLabel } from '../utils/deviceLocation';
 import { haversineDistanceKm } from '../utils/fare';
+
+export interface LiveGpsFixPayload {
+  lat: number;
+  lng: number;
+  accuracyMeters: number;
+  heading: number | null;
+  speedKmh: number | null;
+  altitudeMeters: number | null;
+  timestamp: number;
+}
+
+export type GeoWatchErrorCode =
+  | 'permission_denied'
+  | 'unavailable'
+  | 'timeout'
+  | 'unsupported';
+
+const DEFAULT_PAKISTAN_CENTER = { lat: 30.3753, lng: 69.3451 };
+const DEFAULT_PAKISTAN_ZOOM = 5;
 
 interface WorldLeafletMapProps {
   presets: WorldRegionPreset[];
@@ -60,6 +81,8 @@ interface WorldLeafletMapProps {
   locatingDevice: boolean;
   onLocateMe: () => void;
   focusCamera: { center: { lat: number; lng: number }; zoom: number; key: string } | null;
+  onLiveGpsFix?: (fix: LiveGpsFixPayload) => void;
+  onLiveGpsError?: (code: GeoWatchErrorCode, message: string) => void;
 }
 
 function escapeHtml(text: string): string {
@@ -107,18 +130,25 @@ export function WorldLeafletMap({
   locatingDevice,
   onLocateMe,
   focusCamera,
+  onLiveGpsFix,
+  onLiveGpsError,
 }: WorldLeafletMapProps) {
   const [mapType, setMapType] = useState<MapTypeChoice>('roadmap');
-  const [currentZoom, setCurrentZoom] = useState<number>(6);
+  const [currentZoom, setCurrentZoom] = useState<number>(DEFAULT_PAKISTAN_ZOOM);
   const [cameraTrigger, setCameraTrigger] = useState<{
     center: { lat: number; lng: number };
     zoom: number;
     key: string;
-  }>({
-    center: { lat: 30.2906, lng: 73.0657 },
-    zoom: 12,
-    key: 'init_arf',
-  });
+  }>(() => ({
+    center: userLocation ?? DEFAULT_PAKISTAN_CENTER,
+    zoom: userLocation ? 15 : DEFAULT_PAKISTAN_ZOOM,
+    key: userLocation ? 'init_user_loc' : 'init_pk_overview',
+  }));
+  const [localGpsFix, setLocalGpsFix] = useState<LiveGpsFixPayload | null>(null);
+  const [geoErrorState, setGeoErrorState] = useState<{
+    code: GeoWatchErrorCode;
+    message: string;
+  } | null>(null);
   const [routePath, setRoutePath] = useState<Array<{ lat: number; lng: number }>>([]);
   const [tick, setTick] = useState(0);
 
@@ -134,10 +164,12 @@ export function WorldLeafletMap({
   const driverGroupRef = useRef<L.LayerGroup | null>(null);
   const userGroupRef = useRef<L.LayerGroup | null>(null);
 
+  const geoWatchIdRef = useRef<number | null>(null);
+  const hasCenteredOnLiveFixRef = useRef<boolean>(false);
   const lastCameraKeyRef = useRef<string>('');
   const lastRouteKeyRef = useRef<string>('');
 
-  // Keep latest callbacks in refs so Leaflet event listeners never go stale
+  // Keep latest callbacks in refs so Leaflet & geolocation listeners never go stale
   const onMapClickRef = useRef(onMapClickLocation);
   const selectionTargetRef = useRef(selectionTarget);
   const activeRideRef = useRef(activeRide);
@@ -145,6 +177,8 @@ export function WorldLeafletMap({
   const onRouteComputedRef = useRef(onRouteComputed);
   const suppressAutoFitRef = useRef(false);
   const onSelectPresetRef = useRef(onSelectPreset);
+  const onLiveGpsFixRef = useRef(onLiveGpsFix);
+  const onLiveGpsErrorRef = useRef(onLiveGpsError);
 
   useEffect(() => {
     onMapClickRef.current = onMapClickLocation;
@@ -153,9 +187,159 @@ export function WorldLeafletMap({
     onUserPanRef.current = onUserPanMap;
     onRouteComputedRef.current = onRouteComputed;
     suppressAutoFitRef.current =
-      (liveTracking && followDevice) || activePresetId === 'pakistan';
+      (liveTracking && followDevice) ||
+      activePresetId === 'device' ||
+      activePresetId === 'pakistan';
     onSelectPresetRef.current = onSelectPreset;
+    onLiveGpsFixRef.current = onLiveGpsFix;
+    onLiveGpsErrorRef.current = onLiveGpsError;
   });
+
+  // Live device coordinates prioritize real-time watchPosition fix, falling back to parent prop
+  const effectiveLocation = useMemo<{ lat: number; lng: number } | null>(
+    () =>
+      localGpsFix
+        ? { lat: localGpsFix.lat, lng: localGpsFix.lng }
+        : userLocation,
+    [localGpsFix, userLocation]
+  );
+
+  const effectiveLocationInfo = useMemo<DeviceLocationInfo | null>(() => {
+    if (localGpsFix) {
+      return {
+        lat: localGpsFix.lat,
+        lng: localGpsFix.lng,
+        source: 'gps',
+        accuracyMeters: localGpsFix.accuracyMeters,
+        heading: localGpsFix.heading,
+        speedKmh: localGpsFix.speedKmh,
+        altitudeMeters: localGpsFix.altitudeMeters,
+        city: userLocationInfo?.source === 'gps' ? userLocationInfo.city : undefined,
+        region: userLocationInfo?.source === 'gps' ? userLocationInfo.region : undefined,
+        country: userLocationInfo?.source === 'gps' ? userLocationInfo.country : undefined,
+        countryCode:
+          userLocationInfo?.source === 'gps' ? userLocationInfo.countryCode : undefined,
+        timestamp: localGpsFix.timestamp,
+      };
+    }
+    return userLocationInfo;
+  }, [localGpsFix, userLocationInfo]);
+
+  const stopMapGpsWatch = useCallback(() => {
+    if (
+      geoWatchIdRef.current != null &&
+      typeof navigator !== 'undefined' &&
+      navigator.geolocation
+    ) {
+      navigator.geolocation.clearWatch(geoWatchIdRef.current);
+      geoWatchIdRef.current = null;
+    }
+  }, []);
+
+  const startMapGpsWatch = useCallback(
+    (recenterOnFix = false) => {
+      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+        const msg = 'Geolocation is not supported by this browser.';
+        setGeoErrorState({ code: 'unsupported', message: msg });
+        onLiveGpsErrorRef.current?.('unsupported', msg);
+        return;
+      }
+
+      stopMapGpsWatch();
+      setGeoErrorState(null);
+      if (recenterOnFix) {
+        hasCenteredOnLiveFixRef.current = false;
+      }
+
+      const id = navigator.geolocation.watchPosition(
+        (pos) => {
+          const fix: LiveGpsFixPayload = {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracyMeters: pos.coords.accuracy,
+            heading:
+              pos.coords.heading != null && Number.isFinite(pos.coords.heading)
+                ? pos.coords.heading
+                : null,
+            speedKmh:
+              pos.coords.speed != null &&
+              Number.isFinite(pos.coords.speed) &&
+              pos.coords.speed >= 0
+                ? pos.coords.speed * 3.6
+                : null,
+            altitudeMeters: pos.coords.altitude ?? null,
+            timestamp: pos.timestamp || Date.now(),
+          };
+
+          setGeoErrorState(null);
+          setLocalGpsFix(fix);
+
+          if (!hasCenteredOnLiveFixRef.current) {
+            hasCenteredOnLiveFixRef.current = true;
+            const targetZoom = fix.accuracyMeters < 200 ? 16 : 14;
+            setCameraTrigger({
+              center: { lat: fix.lat, lng: fix.lng },
+              zoom: targetZoom,
+              key: `live_gps_lock_${fix.timestamp}`,
+            });
+          }
+
+          onLiveGpsFixRef.current?.(fix);
+        },
+        (err) => {
+          if (err.code === err.PERMISSION_DENIED) {
+            stopMapGpsWatch();
+            const inFrame = (() => {
+              try {
+                return window.self !== window.top;
+              } catch {
+                return true;
+              }
+            })();
+            const msg = inFrame
+              ? 'Location access blocked in preview frame — open app in browser or allow GPS.'
+              : 'Location permission denied — please allow GPS access in browser settings.';
+            setGeoErrorState({ code: 'permission_denied', message: msg });
+            onLiveGpsErrorRef.current?.('permission_denied', msg);
+            return;
+          }
+
+          if (err.code === err.POSITION_UNAVAILABLE) {
+            const msg = 'Device GPS position is currently unavailable. Check device location toggle.';
+            setGeoErrorState({ code: 'unavailable', message: msg });
+            onLiveGpsErrorRef.current?.('unavailable', msg);
+            return;
+          }
+
+          if (err.code === err.TIMEOUT) {
+            const msg = 'GPS fix timed out — keep location on and tap Retry if outdoors.';
+            setGeoErrorState({ code: 'timeout', message: msg });
+            onLiveGpsErrorRef.current?.('timeout', msg);
+          }
+        },
+        {
+          enableHighAccuracy: true,
+          maximumAge: 0,
+          timeout: 15000,
+        }
+      );
+
+      geoWatchIdRef.current = id;
+    },
+    [stopMapGpsWatch]
+  );
+
+  // Run navigator.geolocation.watchPosition with enableHighAccuracy: true whenever liveTracking is active
+  useEffect(() => {
+    if (liveTracking) {
+      startMapGpsWatch(false);
+    } else {
+      stopMapGpsWatch();
+    }
+    return () => {
+      stopMapGpsWatch();
+    };
+  }, [liveTracking, startMapGpsWatch, stopMapGpsWatch]);
 
   // Sync camera whenever parent requests focus on device GPS location or Pakistan preset
   useEffect(() => {
@@ -170,14 +354,17 @@ export function WorldLeafletMap({
     return () => window.clearInterval(id);
   }, []);
 
-  // Initialize Leaflet map once
+  // Initialize Leaflet map once without any hardcoded Arifwala center
   useEffect(() => {
     const el = mapContainerRef.current;
     if (!el || mapRef.current) return;
 
+    const initialCenter = effectiveLocation ?? DEFAULT_PAKISTAN_CENTER;
+    const initialZoom = effectiveLocation ? 15 : DEFAULT_PAKISTAN_ZOOM;
+
     const map = L.map(el, {
-      center: [30.2906, 73.0657],
-      zoom: 12,
+      center: [initialCenter.lat, initialCenter.lng],
+      zoom: initialZoom,
       minZoom: 4,
       maxZoom: 19,
       zoomControl: false,
@@ -186,6 +373,14 @@ export function WorldLeafletMap({
 
     L.control.zoom({ position: 'bottomright' }).addTo(map);
     map.attributionControl.setPrefix(false);
+
+    // Dedicated panes so the live device nukta is always visible above pickup/drop markers
+    const accPane = map.createPane('deviceAccuracyPane');
+    accPane.style.zIndex = '640';
+    accPane.style.pointerEvents = 'none';
+
+    const devPane = map.createPane('deviceMarkerPane');
+    devPane.style.zIndex = '690';
 
     tileGroupRef.current = L.layerGroup().addTo(map);
     accuracyGroupRef.current = L.layerGroup().addTo(map);
@@ -274,9 +469,16 @@ export function WorldLeafletMap({
   // Follow device live GPS
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !liveTracking || !followDevice || !userLocation) return;
-    map.panTo([userLocation.lat, userLocation.lng], { animate: true });
-  }, [liveTracking, followDevice, userLocation?.lat, userLocation?.lng]);
+    if (!map || !liveTracking || !followDevice || !effectiveLocation) return;
+    map.panTo([effectiveLocation.lat, effectiveLocation.lng], { animate: true });
+  }, [liveTracking, followDevice, effectiveLocation?.lat, effectiveLocation?.lng]);
+
+  const hasOrigin = Boolean(
+    activeRide || (pickup.name.trim() && (pickup.lat !== 0 || pickup.lng !== 0))
+  );
+  const hasDest = Boolean(
+    activeRide || (drop.name.trim() && (drop.lat !== 0 || drop.lng !== 0))
+  );
 
   const routeOrigin = useMemo(
     () =>
@@ -299,6 +501,13 @@ export function WorldLeafletMap({
     const map = mapRef.current;
     const group = routeGroupRef.current;
     if (!map || !group) return;
+
+    if (!hasOrigin || !hasDest) {
+      group.clearLayers();
+      lastRouteKeyRef.current = '';
+      setRoutePath([]);
+      return;
+    }
 
     const originKey = `${routeOrigin.lat.toFixed(5)},${routeOrigin.lng.toFixed(5)}`;
     const destKey = `${routeDest.lat.toFixed(5)},${routeDest.lng.toFixed(5)}`;
@@ -408,76 +617,105 @@ export function WorldLeafletMap({
       cancelled = true;
       controller.abort();
     };
-  }, [routeOrigin.lat, routeOrigin.lng, routeDest.lat, routeDest.lng]);
+  }, [hasOrigin, hasDest, routeOrigin.lat, routeOrigin.lng, routeDest.lat, routeDest.lng]);
 
-  // Accuracy circle & live device marker
+  // Accuracy circle & live device marker ("map ka nukta")
   useEffect(() => {
     const accGroup = accuracyGroupRef.current;
     const userGroup = userGroupRef.current;
+    const map = mapRef.current;
     if (!accGroup || !userGroup) return;
 
     accGroup.clearLayers();
     userGroup.clearLayers();
 
-    if (!userLocation) return;
+    if (!effectiveLocation) return;
 
-    const accMeters =
-      userLocationInfo?.source === 'gps' ? userLocationInfo.accuracyMeters : undefined;
-    if (accMeters && accMeters > 10 && accMeters <= 25000) {
-      L.circle([userLocation.lat, userLocation.lng], {
+    const isGps = effectiveLocationInfo?.source === 'gps';
+    const accMeters = isGps ? effectiveLocationInfo?.accuracyMeters : undefined;
+    if (accMeters && accMeters > 8 && accMeters <= 25000) {
+      L.circle([effectiveLocation.lat, effectiveLocation.lng], {
+        pane: 'deviceAccuracyPane',
         radius: accMeters,
         color: '#2563EB',
         weight: 1.5,
         opacity: 0.45,
         fillColor: '#3B82F6',
-        fillOpacity: 0.12,
+        fillOpacity: 0.14,
         interactive: false,
       }).addTo(accGroup);
     }
 
     const hasHeading =
-      userLocationInfo?.source === 'gps' &&
-      userLocationInfo.heading != null &&
-      Number.isFinite(userLocationInfo.heading);
+      isGps &&
+      effectiveLocationInfo?.heading != null &&
+      Number.isFinite(effectiveLocationInfo.heading);
+
+    const pulseColor = isGps ? 'rgba(37,99,235,0.42)' : 'rgba(5,150,105,0.38)';
+    const dotBg = isGps ? '#2563EB' : '#059669';
 
     const html = hasHeading
-      ? `<div style="position:relative;display:flex;height:36px;width:36px;align-items:center;justify-content:center;">
-           <span style="position:absolute;inset:0;border-radius:9999px;background:rgba(59,130,246,0.22);border:2px solid rgba(59,130,246,0.4);"></span>
-           <div style="position:relative;display:flex;height:24px;width:24px;align-items:center;justify-content:center;border-radius:9999px;border:2px solid #fff;background:#2563EB;color:#fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);transform:rotate(${Math.round(
-             userLocationInfo!.heading!
+      ? `<div style="position:relative;display:flex;height:40px;width:40px;align-items:center;justify-content:center;">
+           <span class="device-nukta-ring" style="position:absolute;inset:2px;border-radius:9999px;background:${pulseColor};"></span>
+           <span style="position:absolute;inset:5px;border-radius:9999px;background:rgba(59,130,246,0.22);border:2px solid rgba(59,130,246,0.5);"></span>
+           <div style="position:relative;display:flex;height:24px;width:24px;align-items:center;justify-content:center;border-radius:9999px;border:2.5px solid #fff;background:#2563EB;color:#fff;box-shadow:0 2px 8px rgba(0,0,0,0.38);transform:rotate(${Math.round(
+             effectiveLocationInfo!.heading!
            )}deg);">${NAV_ARROW_SVG}</div>
          </div>`
-      : `<div style="position:relative;display:flex;height:28px;width:28px;align-items:center;justify-content:center;">
-           <span style="position:absolute;inset:0;border-radius:9999px;background:${
-             userLocationInfo?.source === 'ip'
-               ? 'rgba(16,185,129,0.22)'
-               : 'rgba(59,130,246,0.25)'
+      : `<div style="position:relative;display:flex;height:36px;width:36px;align-items:center;justify-content:center;">
+           <span class="device-nukta-ring" style="position:absolute;inset:2px;border-radius:9999px;background:${pulseColor};"></span>
+           <span style="position:absolute;inset:6px;border-radius:9999px;background:${
+             isGps ? 'rgba(59,130,246,0.24)' : 'rgba(16,185,129,0.24)'
            };border:2px solid ${
-          userLocationInfo?.source === 'ip'
-            ? 'rgba(16,185,129,0.4)'
-            : 'rgba(59,130,246,0.4)'
+          isGps ? 'rgba(37,99,235,0.45)' : 'rgba(5,150,105,0.45)'
         };"></span>
-           <span style="position:relative;height:14px;width:14px;border-radius:9999px;border:2px solid #fff;background:${
-             userLocationInfo?.source === 'ip' ? '#059669' : '#2563EB'
-           };box-shadow:0 1px 4px rgba(0,0,0,0.3);"></span>
+           <span style="position:relative;height:15px;width:15px;border-radius:9999px;border:2.5px solid #fff;background:${dotBg};box-shadow:0 2px 6px rgba(0,0,0,0.4);"></span>
          </div>`;
 
-    const title = userLocationInfo
-      ? `${userLocationInfo.source === 'gps' ? 'Live GPS' : 'Online IP'}: ${formatDevicePlaceLabel(
-          userLocationInfo
-        )}`
-      : 'Your device location';
+    const placeLabel = effectiveLocationInfo
+      ? formatDevicePlaceLabel(effectiveLocationInfo)
+      : 'Your Device';
+    const title = `${isGps ? 'Live Device GPS' : 'Online Device Location'}: ${placeLabel}`;
 
-    L.marker([userLocation.lat, userLocation.lng], {
+    const popupLines = [
+      `<div style="font-family:inherit;min-width:165px;">`,
+      `<div style="font-weight:800;font-size:12px;color:#0F172A;">${
+        isGps ? '📍 Device Live Location' : '🌐 Online Device Location'
+      }</div>`,
+      `<div style="margin-top:2px;font-size:11px;color:#334155;font-weight:600;">${escapeHtml(
+        placeLabel
+      )}</div>`,
+      `<div style="margin-top:3px;font-family:monospace;font-size:10px;color:#64748B;">${effectiveLocation.lat.toFixed(
+        5
+      )}, ${effectiveLocation.lng.toFixed(5)}${
+        accMeters != null ? ` · ±${Math.round(accMeters)}m` : ''
+      }</div>`,
+      isGps && effectiveLocationInfo?.speedKmh != null && effectiveLocationInfo.speedKmh > 1
+        ? `<div style="margin-top:2px;font-size:10px;font-weight:700;color:#2563EB;">Speed: ${Math.round(
+            effectiveLocationInfo.speedKmh
+          )} km/h</div>`
+        : '',
+      `</div>`,
+    ].join('');
+
+    const marker = L.marker([effectiveLocation.lat, effectiveLocation.lng], {
+      pane: 'deviceMarkerPane',
+      zIndexOffset: 2000,
       title,
       icon: L.divIcon({
         className: '',
         html,
-        iconSize: hasHeading ? [36, 36] : [28, 28],
-        iconAnchor: hasHeading ? [18, 18] : [14, 14],
+        iconSize: hasHeading ? [40, 40] : [36, 36],
+        iconAnchor: hasHeading ? [20, 20] : [18, 18],
       }),
-    }).addTo(userGroup);
-  }, [userLocation, userLocationInfo]);
+    });
+
+    marker.bindPopup(popupLines, { offset: [0, -10], closeButton: true });
+    marker.on('click', () => {
+      map?.panTo([effectiveLocation.lat, effectiveLocation.lng], { animate: true });
+    });
+    marker.addTo(userGroup);
+  }, [effectiveLocation, effectiveLocationInfo]);
 
   // GPS breadcrumb trail
   useEffect(() => {
@@ -538,7 +776,7 @@ export function WorldLeafletMap({
     });
   }, [activeRide, currentZoom, presets]);
 
-  // Pickup & Drop markers
+  // Pickup & Drop markers (only shown when selected)
   useEffect(() => {
     const group = markersGroupRef.current;
     if (!group) return;
@@ -547,45 +785,50 @@ export function WorldLeafletMap({
     const pickupLabel = activeRide ? activeRide.pickup.name : pickup.name;
     const dropLabel = activeRide ? activeRide.drop.name : drop.name;
 
-    const pickupHtml = `<div style="display:flex;flex-direction:column;align-items:center;">
-      <div style="white-space:nowrap;border-radius:6px;background:#0F172A;padding:2px 8px;font-size:10px;font-weight:700;color:#fff;box-shadow:0 2px 6px rgba(0,0,0,0.2);">Pickup · ${escapeHtml(
-        pickupLabel
-      )}</div>
-      <div style="margin-top:3px;display:flex;height:22px;width:22px;align-items:center;justify-content:center;border-radius:9999px;border:2px solid #0F172A;background:#A7F432;box-shadow:0 2px 6px rgba(0,0,0,0.25);">
-        <div style="height:7px;width:7px;border-radius:9999px;background:#0F172A;"></div>
-      </div>
-    </div>`;
+    if (hasOrigin) {
+      const pickupHtml = `<div style="display:flex;flex-direction:column;align-items:center;">
+        <div style="white-space:nowrap;border-radius:6px;background:#0F172A;padding:2px 8px;font-size:10px;font-weight:700;color:#fff;box-shadow:0 2px 6px rgba(0,0,0,0.2);">Pickup · ${escapeHtml(
+          pickupLabel
+        )}</div>
+        <div style="margin-top:3px;display:flex;height:22px;width:22px;align-items:center;justify-content:center;border-radius:9999px;border:2px solid #0F172A;background:#A7F432;box-shadow:0 2px 6px rgba(0,0,0,0.25);">
+          <div style="height:7px;width:7px;border-radius:9999px;background:#0F172A;"></div>
+        </div>
+      </div>`;
 
-    const dropHtml = `<div style="display:flex;flex-direction:column;align-items:center;">
-      <div style="white-space:nowrap;border-radius:6px;border:1px solid #0F172A;background:#fff;padding:2px 8px;font-size:10px;font-weight:700;color:#0F172A;box-shadow:0 2px 6px rgba(0,0,0,0.18);">Drop · ${escapeHtml(
-        dropLabel
-      )}</div>
-      <div style="margin-top:3px;display:flex;height:22px;width:22px;align-items:center;justify-content:center;border-radius:9999px;border:2px solid #fff;background:#0F172A;color:#A7F432;box-shadow:0 2px 6px rgba(0,0,0,0.25);">${PIN_SVG}</div>
-    </div>`;
+      L.marker([routeOrigin.lat, routeOrigin.lng], {
+        title: `Pickup: ${pickupLabel}`,
+        icon: L.divIcon({
+          className: '',
+          html: pickupHtml,
+          iconSize: [180, 46],
+          iconAnchor: [90, 35],
+        }),
+      }).addTo(group);
+    }
 
-    L.marker([routeOrigin.lat, routeOrigin.lng], {
-      title: `Pickup: ${pickupLabel}`,
-      icon: L.divIcon({
-        className: '',
-        html: pickupHtml,
-        iconSize: [180, 46],
-        iconAnchor: [90, 35],
-      }),
-    }).addTo(group);
+    if (hasDest) {
+      const dropHtml = `<div style="display:flex;flex-direction:column;align-items:center;">
+        <div style="white-space:nowrap;border-radius:6px;border:1px solid #0F172A;background:#fff;padding:2px 8px;font-size:10px;font-weight:700;color:#0F172A;box-shadow:0 2px 6px rgba(0,0,0,0.18);">Drop · ${escapeHtml(
+          dropLabel
+        )}</div>
+        <div style="margin-top:3px;display:flex;height:22px;width:22px;align-items:center;justify-content:center;border-radius:9999px;border:2px solid #fff;background:#0F172A;color:#A7F432;box-shadow:0 2px 6px rgba(0,0,0,0.25);">${PIN_SVG}</div>
+      </div>`;
 
-    L.marker([routeDest.lat, routeDest.lng], {
-      title: `Drop-off: ${dropLabel}`,
-      icon: L.divIcon({
-        className: '',
-        html: dropHtml,
-        iconSize: [180, 46],
-        iconAnchor: [90, 35],
-      }),
-    }).addTo(group);
-  }, [activeRide, pickup.name, drop.name, routeOrigin, routeDest]);
+      L.marker([routeDest.lat, routeDest.lng], {
+        title: `Drop-off: ${dropLabel}`,
+        icon: L.divIcon({
+          className: '',
+          html: dropHtml,
+          iconSize: [180, 46],
+          iconAnchor: [90, 35],
+        }),
+      }).addTo(group);
+    }
+  }, [activeRide, hasOrigin, hasDest, pickup.name, drop.name, routeOrigin, routeDest]);
 
   const ambientVehicles = useMemo(() => {
-    const base = routeOrigin;
+    const base = hasOrigin ? routeOrigin : effectiveLocation;
+    if (!base) return [];
     const offsets = [
       { id: 'av1', dLat: 0.012, dLng: 0.015, kind: 'car' as const },
       { id: 'av2', dLat: -0.010, dLng: 0.017, kind: 'bike' as const },
@@ -600,7 +843,7 @@ export function WorldLeafletMap({
         lng: base.lng + o.dLng + Math.cos(tick * 0.2 + idx) * 0.002,
       },
     }));
-  }, [routeOrigin.lat, routeOrigin.lng, tick]);
+  }, [hasOrigin, routeOrigin.lat, routeOrigin.lng, effectiveLocation?.lat, effectiveLocation?.lng, tick]);
 
   // Ambient vehicles layer
   useEffect(() => {
@@ -713,7 +956,10 @@ export function WorldLeafletMap({
               {liveTracking ? (
                 <button
                   type="button"
-                  onClick={onStopLiveGps}
+                  onClick={() => {
+                    stopMapGpsWatch();
+                    onStopLiveGps();
+                  }}
                   className="rounded-md border border-blue-600 bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white transition-colors hover:bg-blue-700 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Stop GPS
@@ -721,7 +967,10 @@ export function WorldLeafletMap({
               ) : (
                 <button
                   type="button"
-                  onClick={onStartLiveGps}
+                  onClick={() => {
+                    onStartLiveGps();
+                    startMapGpsWatch(true);
+                  }}
                   disabled={locatingDevice}
                   className="inline-flex items-center gap-1 rounded-md border border-slate-900 bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-[#A7F432] transition-colors hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
                 >
@@ -744,7 +993,7 @@ export function WorldLeafletMap({
                 </button>
               )}
 
-              {userLocation && onSyncPickupToDevice && (
+              {effectiveLocation && onSyncPickupToDevice && (
                 <button
                   type="button"
                   onClick={onSyncPickupToDevice}
@@ -768,10 +1017,14 @@ export function WorldLeafletMap({
 
               {(locationStatus === 'blocked' ||
                 locationStatus === 'error' ||
-                locationStatus === 'offline') && (
+                locationStatus === 'offline' ||
+                geoErrorState !== null) && (
                 <button
                   type="button"
-                  onClick={onLocateMe}
+                  onClick={() => {
+                    onLocateMe();
+                    startMapGpsWatch(true);
+                  }}
                   disabled={locatingDevice}
                   className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-800 transition-colors hover:bg-slate-100 disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
                 >
@@ -782,6 +1035,41 @@ export function WorldLeafletMap({
             </div>
           </div>
         </div>
+
+        {/* Clean inline Geolocation Permission / Error Notice */}
+        {geoErrorState && (
+          <div
+            role="alert"
+            className="pointer-events-auto flex max-w-md items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50/95 px-3 py-1.5 text-[11px] font-medium text-amber-950 shadow-sm backdrop-blur-md"
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+              <span className="truncate">{geoErrorState.message}</span>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              {geoErrorState.code !== 'unsupported' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onStartLiveGps();
+                    startMapGpsWatch(true);
+                  }}
+                  className="rounded-md bg-amber-900 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-amber-950 cursor-pointer"
+                >
+                  Retry GPS
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setGeoErrorState(null)}
+                aria-label="Dismiss location notice"
+                className="rounded p-0.5 text-amber-800 hover:bg-amber-200/70 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Bottom-Left Route Summary + OpenStreetMap Layer Switcher */}
@@ -814,17 +1102,84 @@ export function WorldLeafletMap({
             <Navigation className="h-3.5 w-3.5" />
           </div>
           <div className="text-xs leading-tight">
-            <div className="max-w-[260px] truncate font-semibold text-slate-900">
-              {activeRide ? activeRide.pickup.name : pickup.name} →{' '}
-              {activeRide ? activeRide.drop.name : drop.name}
-            </div>
-            <div className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
-              {activeRide ? activeRide.distanceKm : distanceKm} km ·{' '}
-              {activeRide ? activeRide.durationMin : durationMin} min est.
-              {isBidding ? ' · Searching drivers' : ''}
-            </div>
+            {activeRide || (hasOrigin && hasDest) ? (
+              <>
+                <div className="max-w-[260px] truncate font-semibold text-slate-900">
+                  {activeRide ? activeRide.pickup.name : pickup.name} →{' '}
+                  {activeRide ? activeRide.drop.name : drop.name}
+                </div>
+                <div className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
+                  {activeRide ? activeRide.distanceKm : distanceKm} km ·{' '}
+                  {activeRide ? activeRide.durationMin : durationMin} min est.
+                  {isBidding ? ' · Searching drivers' : ''}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="max-w-[260px] truncate font-semibold text-slate-900">
+                  {hasOrigin
+                    ? `Pickup: ${pickup.name}`
+                    : hasDest
+                    ? `Drop: ${drop.name}`
+                    : effectiveLocationInfo
+                    ? formatDevicePlaceLabel(effectiveLocationInfo)
+                    : 'Live Device Location'}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500">
+                  {hasOrigin && !hasDest
+                    ? 'Select drop-off destination'
+                    : !hasOrigin && hasDest
+                    ? 'Select pickup location'
+                    : 'Tap map or search pickup & drop-off'}
+                </div>
+              </>
+            )}
           </div>
         </div>
+      </div>
+
+      {/* Bottom-Right Floating My Device Location Button (above Leaflet zoom controls) */}
+      <div className="pointer-events-none absolute right-[10px] bottom-[84px] z-[1000]">
+        <button
+          type="button"
+          onClick={() => {
+            if (effectiveLocation && mapRef.current) {
+              const targetZoom =
+                effectiveLocationInfo?.source === 'gps' &&
+                effectiveLocationInfo.accuracyMeters != null &&
+                effectiveLocationInfo.accuracyMeters < 250
+                  ? 16
+                  : 15;
+              mapRef.current.setView(
+                [effectiveLocation.lat, effectiveLocation.lng],
+                targetZoom,
+                { animate: true }
+              );
+              if (!liveTracking) {
+                onStartLiveGps();
+                startMapGpsWatch(true);
+              } else if (!followDevice) {
+                onToggleFollowDevice();
+              }
+            } else {
+              onStartLiveGps();
+              startMapGpsWatch(true);
+            }
+          }}
+          title="Center map on my device live location"
+          aria-label="Center map on my device live location"
+          className={`pointer-events-auto flex h-9 w-9 items-center justify-center rounded-xl border shadow-md transition-colors cursor-pointer ${
+            liveTracking && followDevice
+              ? 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700'
+              : 'border-slate-200 bg-white/95 text-slate-800 hover:bg-slate-900 hover:text-[#A7F432]'
+          }`}
+        >
+          {locatingDevice ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <LocateFixed className="h-4 w-4" strokeWidth={2.4} />
+          )}
+        </button>
       </div>
 
       {/* Real Interactive OpenStreetMap via Leaflet */}

@@ -16,6 +16,8 @@ export interface DriverPaymentAccounts {
   bankAccountOrIban: string;
 }
 
+export type UserRole = 'customer' | 'driver';
+
 export type AppSection = 'ride' | 'intercity' | 'freight' | 'driver' | 'history' | 'admin';
 
 export type CityId =

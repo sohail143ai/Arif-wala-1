@@ -10,6 +10,7 @@ import {
   Car,
   Check,
   Loader2,
+  LocateFixed,
   MapPin,
   Minus,
   Navigation,
@@ -55,6 +56,7 @@ import {
   LocationStatus,
   PaymentMethod,
   SavedPlace,
+  UserRole,
   VehicleId,
   WalletTransaction,
   WorldRegionPreset,
@@ -75,9 +77,14 @@ import {
   findNearestCity,
   formatDevicePlaceLabel,
   getBrowserGpsPosition,
+  reverseGeocodeDeviceCoords,
 } from './utils/deviceLocation';
 import { TopBar } from './components/TopBar';
-import { WorldLeafletMap } from './components/WorldLeafletMap';
+import {
+  GeoWatchErrorCode,
+  LiveGpsFixPayload,
+  WorldLeafletMap,
+} from './components/WorldLeafletMap';
 import { PlaceSearchInput } from './components/PlaceSearchInput';
 import { DriverOfferCard } from './components/DriverOfferCard';
 import { ActiveRidePanel } from './components/ActiveRidePanel';
@@ -126,6 +133,18 @@ interface PersistedState {
   companyLedger?: CompanyLedgerEntry[];
   govTaxBalance?: number;
   govTaxLedger?: GovTaxLedgerEntry[];
+}
+
+const EMPTY_LOCATION: CityLocation = {
+  id: '',
+  name: '',
+  area: '',
+  lat: 0,
+  lng: 0,
+};
+
+function hasValidLocation(loc: CityLocation | null | undefined): loc is CityLocation {
+  return Boolean(loc && loc.name.trim() && (loc.lat !== 0 || loc.lng !== 0));
 }
 
 const DEFAULT_CUSTOMER_PROFILE: CustomerProfile = {
@@ -245,7 +264,8 @@ export default function App() {
       });
   }, [authReady, firebaseUser]);
 
-  // Navigation & city state (defaults to Arifwala, Punjab, Pakistan)
+  // Active user role ('customer' | 'driver') & navigation state
+  const [userRole, setUserRole] = useState<UserRole>('customer');
   const [activeSection, setActiveSection] = useState<AppSection>('ride');
   const [previousSection, setPreviousSection] = useState<AppSection>('ride');
 
@@ -263,25 +283,13 @@ export default function App() {
   }, []);
 
   const [cityId, setCityId] = useState<CityId>('arifwala');
-  const [activePresetId, setActivePresetId] = useState<string>('arifwala');
+  const [activePresetId, setActivePresetId] = useState<string>('pakistan');
   const city = CITIES[cityId];
 
-  // Pickup & drop locations (defaults to Arifwala hubs)
-  const [pickup, setPickup] = useState<CityLocation>({
-    id: 'arf_chowk',
-    name: 'Fawara Chowk',
-    area: 'Main Circular Rd, Arifwala',
-    lat: 30.2906,
-    lng: 73.0657,
-  });
-  const [drop, setDrop] = useState<CityLocation>({
-    id: 'arf_thq',
-    name: 'THQ Hospital',
-    area: 'Hospital Rd, Arifwala',
-    lat: 30.2845,
-    lng: 73.0695,
-  });
-  const [selectionTarget, setSelectionTarget] = useState<'pickup' | 'drop'>('drop');
+  // Pickup & drop-off start empty on page load until chosen or synced to live device GPS
+  const [pickup, setPickup] = useState<CityLocation>(EMPTY_LOCATION);
+  const [drop, setDrop] = useState<CityLocation>(EMPTY_LOCATION);
+  const [selectionTarget, setSelectionTarget] = useState<'pickup' | 'drop'>('pickup');
 
   // Live online device GPS / IP location state
   const [userLocationInfo, setUserLocationInfo] = useState<DeviceLocationInfo | null>(null);
@@ -292,8 +300,8 @@ export default function App() {
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
-  const [liveTracking, setLiveTracking] = useState<boolean>(false);
-  const [followDevice, setFollowDevice] = useState<boolean>(false);
+  const [liveTracking, setLiveTracking] = useState<boolean>(true);
+  const [followDevice, setFollowDevice] = useState<boolean>(true);
   const [gpsTrail, setGpsTrail] = useState<GpsTrailPoint[]>([]);
   const [gpsFixCount, setGpsFixCount] = useState<number>(0);
   const [locatingDevice, setLocatingDevice] = useState(false);
@@ -438,9 +446,15 @@ export default function App() {
   });
 
   const isDriverDarkActive =
-    activeSection === 'driver' &&
+    userRole === 'driver' &&
+    activeSection !== 'admin' &&
     (driverThemeMode === 'dark' || (driverThemeMode === 'auto' && isNightTime));
-  const isAppDarkActive = activeSection === 'driver' ? isDriverDarkActive : customerDarkMode;
+  const isAppDarkActive =
+    activeSection === 'admin'
+      ? false
+      : userRole === 'driver'
+      ? isDriverDarkActive
+      : customerDarkMode;
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isAppDarkActive);
@@ -569,42 +583,8 @@ export default function App() {
       if (updateRoute) {
         setCityId(nearestCityId);
         setActivePresetId('device');
-
-        const pickupTitle =
-          info.source === 'gps'
-            ? info.city
-              ? `My Location (${info.city})`
-              : 'My Current Location'
-            : info.city
-            ? `${info.city}${info.country ? `, ${info.country}` : ''}`
-            : 'Online Device Location';
-
-        const pickupArea =
-          info.source === 'gps'
-            ? `${coords.lat.toFixed(4)}° N, ${coords.lng.toFixed(4)}° E`
-            : [info.region, info.country].filter(Boolean).join(', ') ||
-              `${coords.lat.toFixed(4)}° N, ${coords.lng.toFixed(4)}° E`;
-
-        setPickup({
-          id: `${info.source}_${Date.now()}`,
-          name: pickupTitle,
-          area: pickupArea,
-          lat: coords.lat,
-          lng: coords.lng,
-        });
-
         if (nearestDist < 45) {
-          const hub = CITIES[nearestCityId].locations[1] ?? CITIES[nearestCityId].locations[0];
-          setDrop(hub);
           setIntercityDestId(CITIES[nearestCityId].intercityDestinations[0].id);
-        } else {
-          setDrop({
-            id: `nearby_${Date.now()}`,
-            name: info.city ? `${info.city} Center` : 'City Center',
-            area: 'Tap map or search destination',
-            lat: coords.lat + 0.032,
-            lng: coords.lng + 0.028,
-          });
         }
       }
     },
@@ -628,8 +608,48 @@ export default function App() {
     };
   }, [stopWatcher]);
 
+  const lastReverseGridRef = useRef<string>('');
+
+  const enrichDeviceGpsPlace = useCallback(
+    (lat: number, lng: number, accuracyMeters?: number) => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      const gridKey = `${lat.toFixed(3)},${lng.toFixed(3)}`;
+      if (lastReverseGridRef.current === gridKey) return;
+      lastReverseGridRef.current = gridKey;
+
+      reverseGeocodeDeviceCoords(lat, lng).then((geo) => {
+        if (!geo || (!geo.area && !geo.city)) return;
+        const placeName = geo.area || geo.city || '';
+        const accText = accuracyMeters != null ? ` (±${Math.round(accuracyMeters)}m)` : '';
+
+        setUserLocationInfo((curr) => {
+          if (!curr || curr.source !== 'gps') return curr;
+          return {
+            ...curr,
+            city: placeName || curr.city,
+            region: geo.region || curr.region,
+            country: geo.country || curr.country,
+            countryCode: geo.countryCode || curr.countryCode,
+          };
+        });
+
+        setLocationStatusMessage(`Live GPS · ${placeName}${accText}`);
+        setPickup((curr) =>
+          curr.id.startsWith('gps_') || curr.id.startsWith('sync_')
+            ? {
+                ...curr,
+                name: placeName ? `My Location (${placeName})` : curr.name,
+                area: `${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E`,
+              }
+            : curr
+        );
+      });
+    },
+    []
+  );
+
   const startDirectGpsWatch = useCallback(
-    (highAccuracy: boolean) => {
+    (highAccuracy: boolean, preserveExistingFix = false) => {
       if (!navigator.geolocation) {
         setLocationStatus('error');
         setLocationStatusMessage('GPS is not supported in this browser');
@@ -706,6 +726,8 @@ export default function App() {
               highAccuracy ? '' : ' · Wi-Fi'
             }`
           );
+
+          enrichDeviceGpsPlace(coords.lat, coords.lng, nextAcc);
         },
         (geoErr) => {
           if (geoErr.code === geoErr.PERMISSION_DENIED) {
@@ -755,12 +777,14 @@ export default function App() {
 
           // High-accuracy timed out / unavailable -> retry immediately with Wi-Fi / cell towers
           if (highAccuracy && !receivedAnyFix) {
-            setLocationStatusMessage('Switching to fast Wi-Fi / network location…');
-            startDirectGpsWatch(false);
+            if (!preserveExistingFix) {
+              setLocationStatusMessage('Switching to fast Wi-Fi / network location…');
+            }
+            startDirectGpsWatch(false, preserveExistingFix);
             return;
           }
 
-          if (!receivedAnyFix) {
+          if (!receivedAnyFix && !preserveExistingFix) {
             stopWatcher();
             setLocatingDevice(false);
             setLiveTracking(false);
@@ -790,14 +814,14 @@ export default function App() {
         },
         {
           enableHighAccuracy: highAccuracy,
-          maximumAge: highAccuracy ? 2000 : 30000,
-          timeout: highAccuracy ? 8000 : 12000,
+          maximumAge: highAccuracy ? 4000 : 30000,
+          timeout: highAccuracy ? 10000 : 15000,
         }
       );
 
       watchIdRef.current = id;
     },
-    [stopWatcher, appendTrailPoint, applyDetectedLocation, showNotice]
+    [stopWatcher, appendTrailPoint, applyDetectedLocation, enrichDeviceGpsPlace, showNotice]
   );
 
   // Detect live device location: tries browser GPS first, starts continuous watcher on success,
@@ -846,35 +870,13 @@ export default function App() {
         setLocatingDevice(false);
 
         // Start continuous hardware GPS watch so marker & trail keep updating live
-        startDirectGpsWatch(true);
+        startDirectGpsWatch(true, true);
+        enrichDeviceGpsPlace(gpsInfo.lat, gpsInfo.lng, gpsInfo.accuracyMeters);
 
         const { cityId: nearId, distanceKm: nearDist } = findNearestCity(
           { lat: gpsInfo.lat, lng: gpsInfo.lng },
           CITIES
         );
-
-        // Enrich city/country label from online lookup if user is outside our preset cities
-        if (onlineNow && nearDist >= 30) {
-          fetchOnlineIpLocation().then((ipMeta) => {
-            if (!ipMeta?.city || reqId !== locateReqIdRef.current) return;
-            const enrichedAcc =
-              gpsInfo.accuracyMeters != null
-                ? ` (±${Math.round(gpsInfo.accuracyMeters)}m)`
-                : '';
-            const enrichedLabel = [ipMeta.city, ipMeta.country].filter(Boolean).join(', ');
-            setUserLocationInfo((curr) => {
-              if (!curr || curr.source !== 'gps') return curr;
-              return {
-                ...curr,
-                city: ipMeta.city,
-                region: ipMeta.region,
-                country: ipMeta.country,
-                countryCode: ipMeta.countryCode,
-              };
-            });
-            setLocationStatusMessage(`Live GPS · ${enrichedLabel}${enrichedAcc}`);
-          });
-        }
 
         if (!isInitialAuto) {
           showNotice(
@@ -944,8 +946,103 @@ export default function App() {
     [applyDetectedLocation, appendTrailPoint, startDirectGpsWatch, showNotice]
   );
 
+  const handleMapLiveGpsFix = useCallback(
+    (fix: LiveGpsFixPayload) => {
+      const coords = { lat: fix.lat, lng: fix.lng };
+      const { cityId: nearId, distanceKm: nearDist } = findNearestCity(coords, CITIES);
+      const nearLabel = `${CITIES[nearId].name}, Pakistan`;
+      const placeText =
+        nearDist < 55
+          ? nearLabel
+          : `${coords.lat.toFixed(5)}° N, ${coords.lng.toFixed(5)}° E`;
+
+      const isFirstFix = !hasLockedFirstFixRef.current;
+      if (isFirstFix) {
+        hasLockedFirstFixRef.current = true;
+        applyDetectedLocation(
+          {
+            lat: fix.lat,
+            lng: fix.lng,
+            source: 'gps',
+            accuracyMeters: fix.accuracyMeters,
+            speedKmh: fix.speedKmh,
+            heading: fix.heading,
+            altitudeMeters: fix.altitudeMeters,
+            timestamp: fix.timestamp,
+          },
+          false,
+          true
+        );
+        setGpsTrail([{ lat: fix.lat, lng: fix.lng, timestamp: fix.timestamp }]);
+      } else {
+        appendTrailPoint(fix.lat, fix.lng, fix.timestamp);
+        setUserLocationInfo((curr) => ({
+          lat: fix.lat,
+          lng: fix.lng,
+          source: 'gps',
+          accuracyMeters: fix.accuracyMeters,
+          speedKmh: fix.speedKmh,
+          heading: fix.heading,
+          altitudeMeters: fix.altitudeMeters,
+          city: curr?.source === 'gps' ? curr.city : undefined,
+          region: curr?.source === 'gps' ? curr.region : undefined,
+          country: curr?.source === 'gps' ? curr.country : undefined,
+          countryCode: curr?.source === 'gps' ? curr.countryCode : undefined,
+          timestamp: fix.timestamp,
+        }));
+      }
+
+      setGpsFixCount((c) => c + 1);
+      setLocatingDevice(false);
+      setLiveTracking(true);
+      setLocationStatus('gps_live');
+      setLocationStatusMessage(
+        `Live GPS · ${placeText} (±${Math.round(fix.accuracyMeters)}m)`
+      );
+      enrichDeviceGpsPlace(fix.lat, fix.lng, fix.accuracyMeters);
+    },
+    [applyDetectedLocation, appendTrailPoint, enrichDeviceGpsPlace]
+  );
+
+  const handleMapLiveGpsError = useCallback(
+    (code: GeoWatchErrorCode, message: string) => {
+      setLocatingDevice(false);
+      if (code === 'permission_denied' || code === 'unsupported') {
+        setLiveTracking(false);
+        setFollowDevice(false);
+        setLocationStatus(code === 'permission_denied' ? 'blocked' : 'error');
+        setLocationStatusMessage(message);
+        if (navigator.onLine && !hasLockedFirstFixRef.current) {
+          fetchOnlineIpLocation().then((ipLoc) => {
+            if (!ipLoc) return;
+            applyDetectedLocation(
+              {
+                lat: ipLoc.lat,
+                lng: ipLoc.lng,
+                source: 'ip',
+                city: ipLoc.city,
+                region: ipLoc.region,
+                country: ipLoc.country,
+                countryCode: ipLoc.countryCode,
+                timestamp: Date.now(),
+              },
+              true,
+              true
+            );
+          });
+        }
+        return;
+      }
+
+      if (!hasLockedFirstFixRef.current) {
+        setLocationStatus('error');
+        setLocationStatusMessage(message);
+      }
+    },
+    [applyDetectedLocation]
+  );
+
   const handleStartLiveGps = useCallback(() => {
-    // Invalidate any pending auto-locate promise so it cannot overwrite manual tracking
     locateReqIdRef.current += 1;
     hasLockedFirstFixRef.current = false;
     setGpsFixCount(0);
@@ -953,10 +1050,8 @@ export default function App() {
     setLiveTracking(true);
     setFollowDevice(true);
     setLocationStatus('checking');
-    setLocationStatusMessage('Requesting device GPS across Pakistan…');
-    // Call synchronously in the click event stack (no await, no setTimeout!)
-    startDirectGpsWatch(true);
-  }, [startDirectGpsWatch]);
+    setLocationStatusMessage('Requesting high-accuracy device GPS…');
+  }, []);
 
   const handleSyncPickupToDevice = useCallback(() => {
     if (!userLocationInfo) return;
@@ -1018,7 +1113,9 @@ export default function App() {
     const onOnline = () => {
       setIsOnline(true);
       showNotice('Device is back online — checking location');
-      locateDevice(true);
+      if (!liveTracking) {
+        locateDevice(true);
+      }
     };
     window.addEventListener('offline', onOffline);
     window.addEventListener('online', onOnline);
@@ -1026,16 +1123,22 @@ export default function App() {
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('online', onOnline);
     };
-  }, [locateDevice, showNotice]);
-
-  // Automatically check where this device is running once on app load
-  useEffect(() => {
-    locateDevice(true);
-  }, [locateDevice]);
+  }, [liveTracking, locateDevice, showNotice]);
 
   const selectedIntercity = useMemo(() => {
+    const originRef = hasValidLocation(pickup)
+      ? pickup
+      : userLocation
+      ? {
+          id: 'device_origin',
+          name: 'My Location',
+          area: '',
+          lat: userLocation.lat,
+          lng: userLocation.lng,
+        }
+      : city.locations[0];
     if (customIntercityDrop) {
-      const dKm = calculateRouteDistanceKm(pickup, customIntercityDrop);
+      const dKm = calculateRouteDistanceKm(originRef, customIntercityDrop);
       const mins = calculateDurationMin(dKm, 'intercity');
       const hrs = Math.floor(mins / 60);
       const rem = mins % 60;
@@ -1054,7 +1157,7 @@ export default function App() {
       city.intercityDestinations.find((d) => d.id === intercityDestId) ??
       city.intercityDestinations[0]
     );
-  }, [city, intercityDestId, customIntercityDrop, pickup]);
+  }, [city, intercityDestId, customIntercityDrop, pickup, userLocation]);
 
   const effectiveDrop = useMemo<CityLocation>(() => {
     if (activeSection === 'intercity') {
@@ -1088,25 +1191,39 @@ export default function App() {
       : vehicleId;
 
   const distanceKm = useMemo(() => {
+    if (activeSection === 'intercity') {
+      if (liveRouteMetrics && liveRouteMetrics.key === routePairKey && hasValidLocation(pickup)) {
+        return liveRouteMetrics.distanceKm;
+      }
+      return selectedIntercity.distanceKm;
+    }
+    if (!hasValidLocation(pickup) || !hasValidLocation(effectiveDrop)) {
+      return 0;
+    }
     if (liveRouteMetrics && liveRouteMetrics.key === routePairKey) {
       return liveRouteMetrics.distanceKm;
     }
-    if (activeSection === 'intercity') return selectedIntercity.distanceKm;
     return calculateRouteDistanceKm(pickup, effectiveDrop);
   }, [activeSection, selectedIntercity, liveRouteMetrics, routePairKey, pickup, effectiveDrop]);
 
   const durationMin = useMemo(() => {
-    if (liveRouteMetrics && liveRouteMetrics.key === routePairKey) {
-      return liveRouteMetrics.durationMin;
-    }
     if (activeSection === 'intercity') {
+      if (liveRouteMetrics && liveRouteMetrics.key === routePairKey && hasValidLocation(pickup)) {
+        return liveRouteMetrics.durationMin;
+      }
       const parts = selectedIntercity.durationHrs.match(/(\d+)h\s*(\d+)?m?/);
       const hrs = parts ? Number(parts[1]) : 3;
       const mins = parts && parts[2] ? Number(parts[2]) : 0;
       return hrs * 60 + mins;
     }
+    if (!hasValidLocation(pickup) || !hasValidLocation(effectiveDrop)) {
+      return 0;
+    }
+    if (liveRouteMetrics && liveRouteMetrics.key === routePairKey) {
+      return liveRouteMetrics.durationMin;
+    }
     return calculateDurationMin(distanceKm, effectiveVehicleId);
-  }, [activeSection, selectedIntercity, liveRouteMetrics, routePairKey, distanceKm, effectiveVehicleId]);
+  }, [activeSection, selectedIntercity, liveRouteMetrics, routePairKey, distanceKm, effectiveVehicleId, pickup, effectiveDrop]);
 
   const recommendedFare = useMemo(() => {
     if (activeSection === 'intercity' && !customIntercityDrop) {
@@ -1210,11 +1327,31 @@ export default function App() {
   };
 
   const handleSelectSection = (section: AppSection) => {
-    setShowCustomerSignUp(false);
-    setAccountTabOpen(null);
+    setIsDrawerOpen(false);
     if (section !== activeSection) {
       setPreviousSection(activeSection);
     }
+
+    if (section === 'driver') {
+      // Switching to Driver Role: hide all customer-only screens
+      setShowCustomerSignUp(false);
+      setAccountTabOpen(null);
+      setShowBookingOptions(false);
+      setUserRole('driver');
+      setActiveSection('driver');
+      return;
+    }
+
+    if (section !== 'admin') {
+      // Switching to Customer Role: hide all driver-only sub-views
+      setDriverHubOpen(null);
+      setDriverPaymentOpen(null);
+      setDriverSubView('home');
+      setUserRole('customer');
+    }
+
+    setShowCustomerSignUp(false);
+    setAccountTabOpen(null);
     setActiveSection(section);
     if (section === 'ride' && (vehicleId === 'freight' || vehicleId === 'intercity')) {
       setVehicleId('mini');
@@ -1224,7 +1361,8 @@ export default function App() {
   };
 
   const handleBackFromDriver = () => {
-    const target: AppSection = previousSection === 'driver' ? 'ride' : previousSection;
+    const target: AppSection =
+      previousSection === 'driver' || previousSection === 'admin' ? 'ride' : previousSection;
     handleSelectSection(target);
   };
 
@@ -1331,10 +1469,34 @@ export default function App() {
   );
 
   const handleStartBidding = () => {
+    let resolvedPickup = pickup;
+    if (!hasValidLocation(resolvedPickup)) {
+      if (userLocationInfo) {
+        resolvedPickup = {
+          id: `gps_auto_${Date.now()}`,
+          name: userLocationInfo.city
+            ? `My Location (${userLocationInfo.city})`
+            : 'My Live GPS Location',
+          area: `${userLocationInfo.lat.toFixed(5)}° N, ${userLocationInfo.lng.toFixed(5)}° E`,
+          lat: userLocationInfo.lat,
+          lng: userLocationInfo.lng,
+        };
+        setPickup(resolvedPickup);
+      } else {
+        showNotice('Please enter a pickup location or enable live device GPS.');
+        return;
+      }
+    }
+
+    if (activeSection !== 'intercity' && !hasValidLocation(drop)) {
+      showNotice('Please enter a drop-off destination.');
+      return;
+    }
+
     if (
       activeSection !== 'intercity' &&
-      Math.abs(pickup.lat - drop.lat) < 0.0002 &&
-      Math.abs(pickup.lng - drop.lng) < 0.0002
+      Math.abs(resolvedPickup.lat - drop.lat) < 0.0002 &&
+      Math.abs(resolvedPickup.lng - drop.lng) < 0.0002
     ) {
       showNotice('Please choose two different locations for pickup and drop-off.');
       return;
@@ -1351,10 +1513,10 @@ export default function App() {
       riderRating: customerProfile.rating ?? 5.0,
       riderTrips: customerProfile.tripsCount ?? 0,
       vehicleId: effectiveVehicleId,
-      pickupName: pickup.name,
+      pickupName: resolvedPickup.name,
       dropName: effectiveDrop.name,
-      pickupLat: pickup.lat,
-      pickupLng: pickup.lng,
+      pickupLat: resolvedPickup.lat,
+      pickupLng: resolvedPickup.lng,
       dropLat: effectiveDrop.lat,
       dropLng: effectiveDrop.lng,
       distanceKm,
@@ -2026,13 +2188,13 @@ export default function App() {
   };
 
   const handlePrimaryHeaderAction = () => {
+    if (userRole === 'driver') {
+      setIsDriverOnline((v) => !v);
+      return;
+    }
     if (activeRide) {
       setActiveSection('ride');
       setBookingStage('active');
-      return;
-    }
-    if (activeSection === 'driver') {
-      setIsDriverOnline((v) => !v);
       return;
     }
     if (bookingStage === 'draft') {
@@ -2079,16 +2241,17 @@ export default function App() {
         ) : (
           <>
             <TopBar
+              userRole={userRole}
               activeSection={activeSection}
               onSelectSection={handleSelectSection}
               onOpenDrawer={() => setIsDrawerOpen(true)}
               onPrimaryAction={handlePrimaryHeaderAction}
               onOpenTafseel={() => setShowTafseelModal(true)}
-              hasActiveRide={Boolean(activeRide)}
+              hasActiveRide={userRole === 'customer' && Boolean(activeRide)}
               isDriverOnline={isDriverOnline}
             />
 
-            {activeSection === 'driver' ? (
+            {userRole === 'driver' ? (
               <DriverSideDrawer
                 open={isDrawerOpen}
                 onClose={() => setIsDrawerOpen(false)}
@@ -2185,7 +2348,13 @@ export default function App() {
                     setVehicleId(tier === 'economy' ? 'mini' : 'sedan');
                   }
                 }}
-                locationLabel={pickup.name}
+                locationLabel={
+                  hasValidLocation(pickup)
+                    ? pickup.name
+                    : userLocationInfo
+                    ? formatDevicePlaceLabel(userLocationInfo)
+                    : 'Live GPS'
+                }
                 currentCityLabel={selectedAreaLabel || city.name}
                 onOpenCityMenu={() => {
                   setCityMenuMode('city');
@@ -2195,7 +2364,12 @@ export default function App() {
                   setShowCustomerSignUp(false);
                   setAccountTabOpen(tab);
                 }}
-                userCoords={userLocation ?? { lat: pickup.lat, lng: pickup.lng }}
+                userCoords={
+                  userLocation ??
+                  (hasValidLocation(pickup)
+                    ? { lat: pickup.lat, lng: pickup.lng }
+                    : { lat: 30.3753, lng: 69.3451 })
+                }
                 onNotify={showNotice}
               />
             )}
@@ -2209,7 +2383,7 @@ export default function App() {
           </div>
         )}
 
-        {showOnboarding && (
+        {showOnboarding && showOnboarding === userRole && (
           <OnboardingFlow
             mode={showOnboarding}
             initialLanguage={appLanguage}
@@ -2237,7 +2411,7 @@ export default function App() {
           />
         )}
 
-        {settlementReceipt && (
+        {userRole === 'driver' && settlementReceipt && (
           <DriverSettlementModal
             receipt={settlementReceipt}
             paymentAccounts={{
@@ -2259,8 +2433,8 @@ export default function App() {
               ? 'Select Destination (City, Gaon & Area)'
               : 'Pakistan Cities, Gaon & Areas'
           }
-          currentCityLabel={selectedAreaLabel || (activeSection === 'driver' ? driverProfile.city : city.name) || city.name}
-          isDriverMode={activeSection === 'driver'}
+          currentCityLabel={selectedAreaLabel || (userRole === 'driver' ? driverProfile.city : city.name) || city.name}
+          isDriverMode={userRole === 'driver'}
           onViewAllPakistan={() => {
             setActivePresetId('pakistan');
             setSelectedAreaLabel('All Pakistan');
@@ -2309,7 +2483,7 @@ export default function App() {
               const matchedCity = findNearestCity({ lat: entry.lat, lng: entry.lng }, CITIES);
               setCityId(matchedCity.cityId);
             }
-            if (activeSection === 'driver') {
+            if (userRole === 'driver') {
               setDriverProfile((prev) => ({ ...prev, city: entry.name }));
             }
             setFocusCamera({
@@ -2336,7 +2510,7 @@ export default function App() {
             setPickup(place);
             const matchedCity = findNearestCity({ lat: place.lat, lng: place.lng }, CITIES);
             setCityId(matchedCity.cityId);
-            if (activeSection === 'driver') {
+            if (userRole === 'driver') {
               setDriverProfile((prev) => ({ ...prev, city: place.name }));
             }
             setFocusCamera({
@@ -2376,10 +2550,10 @@ export default function App() {
               onSetSelectionTarget={setSelectionTarget}
               onMapClickLocation={handleMapClickLocation}
               selectedVehicle={effectiveVehicleId}
-              activeRide={activeRide}
+              activeRide={userRole === 'customer' ? activeRide : null}
               distanceKm={distanceKm}
               durationMin={durationMin}
-              isBidding={bookingStage === 'bidding'}
+              isBidding={userRole === 'customer' && bookingStage === 'bidding'}
               onRouteComputed={handleRouteComputed}
               userLocation={userLocation}
               userLocationInfo={userLocationInfo}
@@ -2400,72 +2574,18 @@ export default function App() {
               locatingDevice={locatingDevice}
               onLocateMe={() => locateDevice(false)}
               focusCamera={focusCamera}
+              onLiveGpsFix={handleMapLiveGpsFix}
+              onLiveGpsError={handleMapLiveGpsError}
             />
           </section>
 
           <section
-            aria-label="Booking controls"
+            aria-label={userRole === 'driver' ? 'Driver workspace' : 'Booking controls'}
             className="panel-scroll order-2 flex-1 overflow-y-auto bg-[#F4F6F8] p-4 transition-colors dark:bg-black lg:order-1 lg:h-full lg:p-5"
           >
             {!isOnline ? (
               <NoInternetScreen onRetry={() => window.location.reload()} />
-            ) : accountTabOpen ? (
-              <CustomerAccountScreens
-                initialTab={accountTabOpen}
-                profile={customerProfile}
-                savedPlaces={savedPlaces}
-                language={appLanguage}
-                darkMode={customerDarkMode}
-                notifPrefs={notifPrefs}
-                onUpdateProfile={setCustomerProfile}
-                onChangeLanguage={setAppLanguage}
-                onToggleDarkMode={() => setCustomerDarkMode((v) => !v)}
-                onUpdateNotifPrefs={setNotifPrefs}
-                onAddSavedPlace={(label, name, area) => {
-                  const newPlace: SavedPlace = {
-                    id: `sp_${Date.now()}`,
-                    label,
-                    locationId: `loc_${Date.now()}`,
-                    cityId,
-                    locationName: name,
-                    area,
-                    lat: pickup.lat,
-                    lng: pickup.lng,
-                  };
-                  setSavedPlaces((prev) => [newPlace, ...prev]);
-                }}
-                onDeleteSavedPlace={(id) =>
-                  setSavedPlaces((prev) => prev.filter((p) => p.id !== id))
-                }
-                onDeleteAccount={() => {
-                  setCustomerProfile(DEFAULT_CUSTOMER_PROFILE);
-                  setSavedPlaces([]);
-                  setRideHistory([]);
-                  setAccountTabOpen(null);
-                  setShowOnboarding('customer');
-                  showNotice('Account cleared');
-                }}
-                onLogOut={() => {
-                  setAccountTabOpen(null);
-                  setShowOnboarding('customer');
-                }}
-                onBack={() => setAccountTabOpen(null)}
-                onNotify={showNotice}
-                onOpenTafseel={() => setShowTafseelModal(true)}
-              />
-            ) : showCustomerSignUp ? (
-              <CustomerSignUpPanel
-                profile={customerProfile}
-                onUpdateProfile={(next) => {
-                  setCustomerProfile(next);
-                  if (auth.currentUser && next.status === 'pending_approval') {
-                    syncCustomerProfileToCloud(next).catch(() => {});
-                  }
-                }}
-                onBack={() => setShowCustomerSignUp(false)}
-                onNotify={showNotice}
-              />
-            ) : activeSection === 'driver' ? (
+            ) : userRole === 'driver' ? (
               <DriverModePanel
                 isOnline={isDriverOnline}
                 onToggleOnline={() => setIsDriverOnline((v) => !v)}
@@ -2508,6 +2628,62 @@ export default function App() {
                 paymentOpen={driverPaymentOpen}
                 onChangePaymentOpen={setDriverPaymentOpen}
                 onOpenDriverMenu={() => setIsDrawerOpen(true)}
+              />
+            ) : accountTabOpen ? (
+              <CustomerAccountScreens
+                initialTab={accountTabOpen}
+                profile={customerProfile}
+                savedPlaces={savedPlaces}
+                language={appLanguage}
+                darkMode={customerDarkMode}
+                notifPrefs={notifPrefs}
+                onUpdateProfile={setCustomerProfile}
+                onChangeLanguage={setAppLanguage}
+                onToggleDarkMode={() => setCustomerDarkMode((v) => !v)}
+                onUpdateNotifPrefs={setNotifPrefs}
+                onAddSavedPlace={(label, name, area) => {
+                  const newPlace: SavedPlace = {
+                    id: `sp_${Date.now()}`,
+                    label,
+                    locationId: `loc_${Date.now()}`,
+                    cityId,
+                    locationName: name,
+                    area,
+                    lat: hasValidLocation(pickup) ? pickup.lat : (userLocation?.lat ?? 30.3753),
+                    lng: hasValidLocation(pickup) ? pickup.lng : (userLocation?.lng ?? 69.3451),
+                  };
+                  setSavedPlaces((prev) => [newPlace, ...prev]);
+                }}
+                onDeleteSavedPlace={(id) =>
+                  setSavedPlaces((prev) => prev.filter((p) => p.id !== id))
+                }
+                onDeleteAccount={() => {
+                  setCustomerProfile(DEFAULT_CUSTOMER_PROFILE);
+                  setSavedPlaces([]);
+                  setRideHistory([]);
+                  setAccountTabOpen(null);
+                  setShowOnboarding('customer');
+                  showNotice('Account cleared');
+                }}
+                onLogOut={() => {
+                  setAccountTabOpen(null);
+                  setShowOnboarding('customer');
+                }}
+                onBack={() => setAccountTabOpen(null)}
+                onNotify={showNotice}
+                onOpenTafseel={() => setShowTafseelModal(true)}
+              />
+            ) : showCustomerSignUp ? (
+              <CustomerSignUpPanel
+                profile={customerProfile}
+                onUpdateProfile={(next) => {
+                  setCustomerProfile(next);
+                  if (auth.currentUser && next.status === 'pending_approval') {
+                    syncCustomerProfileToCloud(next).catch(() => {});
+                  }
+                }}
+                onBack={() => setShowCustomerSignUp(false)}
+                onNotify={showNotice}
               />
             ) : activeSection === 'history' ? (
               <div className="space-y-4">
@@ -2706,24 +2882,45 @@ export default function App() {
                     <div className="flex-1 space-y-2.5">
                       <PlaceSearchInput
                         id="pickup-search"
-                        label="Pickup location (anywhere in Pakistan)"
+                        label="Pickup location"
                         value={pickup}
+                        placeholder="Search pickup or tap Use Live GPS…"
                         quickLocations={city.locations}
                         onFocusField={() => setSelectionTarget('pickup')}
                         onSelect={(loc) => {
                           setPickup(loc);
                           setSelectionTarget('drop');
                         }}
+                        onClear={() => setPickup(EMPTY_LOCATION)}
+                        rightAction={
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (userLocationInfo) {
+                                handleSyncPickupToDevice();
+                              } else {
+                                handleStartLiveGps();
+                                showNotice('Detecting device live GPS location…');
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 transition-colors hover:bg-blue-600 hover:text-white cursor-pointer"
+                          >
+                            <LocateFixed className="h-3 w-3" />
+                            <span>Use Live GPS</span>
+                          </button>
+                        }
                       />
 
                       {activeSection !== 'intercity' ? (
                         <PlaceSearchInput
                           id="drop-search"
-                          label="Drop-off destination (anywhere in Pakistan)"
+                          label="Drop-off destination"
                           value={drop}
+                          placeholder="Search drop-off destination or tap map…"
                           quickLocations={city.locations}
                           onFocusField={() => setSelectionTarget('drop')}
                           onSelect={(loc) => setDrop(loc)}
+                          onClear={() => setDrop(EMPTY_LOCATION)}
                         />
                       ) : (
                         <div className="space-y-2">
@@ -2776,10 +2973,11 @@ export default function App() {
 
                   <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs text-slate-500">
                     <span className="font-mono tabular-nums">
-                      {distanceKm} km ·{' '}
                       {activeSection === 'intercity'
-                        ? selectedIntercity.durationHrs
-                        : `${durationMin} min`}
+                        ? `${distanceKm} km · ${selectedIntercity.durationHrs}`
+                        : hasValidLocation(pickup) && hasValidLocation(effectiveDrop)
+                        ? `${distanceKm} km · ${durationMin} min`
+                        : 'Select pickup & drop-off'}
                     </span>
                     <span className="text-slate-600 font-semibold">Offer Any Fare</span>
                   </div>

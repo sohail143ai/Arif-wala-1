@@ -264,7 +264,7 @@ export function OnboardingFlow({
           <div className="flex flex-1 flex-col items-center justify-center text-center">
             <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-3xl bg-[#0F172A] shadow-xl ring-4 ring-[#A7F432]/30">
               <img
-                src="/public/assets/aistudio/Screenshot_2026-12-22-17-06-02-14_ae33c6f1cf6771e633bcb779de95c7e0_19cbf66b.jpg"
+                src="/assets/aistudio/Screenshot_2026-12-22-17-06-02-14_ae33c6f1cf6771e633bcb779de95c7e0_19cbf66b.jpg"
                 alt="Arifwala PK"
                 className="h-full w-full scale-110 object-cover"
               />
@@ -432,7 +432,10 @@ export function OnboardingFlow({
               <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#01411C]/10 text-[#01411C] dark:bg-[#A7F432]/15 dark:text-[#A7F432]">
                 <Smartphone className="h-6 w-6" />
               </div>
-              <h2 className="mt-4 font-display text-2xl font-extrabold text-slate-900 dark:text-white">
+              <p className="mt-4 text-[11px] font-bold tracking-wide text-[#01411C] dark:text-[#A7F432]">
+                Welcome to Arifwala
+              </p>
+              <h2 className="mt-0.5 font-display text-2xl font-extrabold text-slate-900 dark:text-white">
                 Enter your phone number
               </h2>
               <p className="mt-1 text-sm text-slate-500 dark:text-neutral-400">
@@ -547,7 +550,10 @@ export function OnboardingFlow({
           <>
             <div className="pt-2 space-y-4">
               <div>
-                <h2 className="font-display text-2xl font-extrabold text-slate-900 dark:text-white">
+                <p className="text-[11px] font-bold tracking-wide text-[#01411C] dark:text-[#A7F432]">
+                  Welcome to Arifwala
+                </p>
+                <h2 className="mt-0.5 font-display text-2xl font-extrabold text-slate-900 dark:text-white">
                   Create your profile
                 </h2>
                 <p className="mt-1 text-sm text-slate-500 dark:text-neutral-400">

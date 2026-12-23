@@ -585,8 +585,12 @@ export function AdminLedgerPanel({
       {/* Top Admin Website Header */}
       <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between border-b border-slate-800/80 bg-slate-900/90 px-4 backdrop-blur-md lg:px-8">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#A7F432] text-slate-950 font-black font-display shadow-md shadow-[#A7F432]/20">
-            A
+          <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl bg-[#0F172A] ring-2 ring-[#A7F432]/40 shadow-md">
+            <img
+              src="/assets/aistudio/Screenshot_2026-12-22-17-06-02-14_ae33c6f1cf6771e633bcb779de95c7e0_19cbf66b.jpg"
+              alt="Arifwala PK Logo"
+              className="h-full w-full scale-110 object-cover"
+            />
           </div>
           <div>
             <div className="flex items-center gap-2">

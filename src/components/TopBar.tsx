@@ -1,8 +1,9 @@
 import { Info, Menu } from 'lucide-react';
-import { AppSection } from '../types/ride';
+import { AppSection, UserRole } from '../types/ride';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopBarProps {
+  userRole: UserRole;
   activeSection: AppSection;
   onSelectSection: (section: AppSection) => void;
   onOpenDrawer: () => void;
@@ -22,6 +23,7 @@ const SECTION_TITLES: Record<AppSection, string> = {
 };
 
 export function TopBar({
+  userRole,
   activeSection,
   onSelectSection,
   onOpenDrawer,
@@ -30,7 +32,7 @@ export function TopBar({
   hasActiveRide,
   isDriverOnline,
 }: TopBarProps) {
-  const isDriverMode = activeSection === 'driver';
+  const isDriverMode = userRole === 'driver';
 
   return (
     <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-3 backdrop-blur-md transition-colors dark:border-neutral-800 dark:bg-neutral-950/95 lg:h-16 lg:px-5">
@@ -47,12 +49,12 @@ export function TopBar({
 
         <button
           type="button"
-          onClick={() => onSelectSection('ride')}
+          onClick={() => onSelectSection(isDriverMode ? 'driver' : 'ride')}
           className="flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-900"
         >
           <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl bg-[#0F172A] shadow-sm ring-1 ring-slate-200 dark:ring-neutral-800">
             <img
-              src="/public/assets/aistudio/Screenshot_2026-12-22-17-06-02-14_ae33c6f1cf6771e633bcb779de95c7e0_19cbf66b.jpg"
+              src="/assets/aistudio/Screenshot_2026-12-22-17-06-02-14_ae33c6f1cf6771e633bcb779de95c7e0_19cbf66b.jpg"
               alt="Arifwala PK logo"
               className="h-full w-full scale-110 object-cover"
             />
@@ -113,7 +115,7 @@ export function TopBar({
       {/* Zone 3: Single contextual action */}
       <div className="flex items-center gap-2 shrink-0">
         <PWAInstallButton compact />
-        {hasActiveRide ? (
+        {!isDriverMode && hasActiveRide ? (
           <button
             type="button"
             onClick={onPrimaryAction}

@@ -191,3 +191,65 @@ export function formatDevicePlaceLabel(info: DeviceLocationInfo): string {
   if (parts.length > 0) return parts.join(', ');
   return `${info.lat.toFixed(4)}° N, ${info.lng.toFixed(4)}° E`;
 }
+
+const reverseCache = new Map<string, { area?: string; city?: string; region?: string; country?: string; countryCode?: string }>();
+
+/**
+ * Resolves exact street / mohalla / city name for live GPS coordinates
+ * using OpenStreetMap Nominatim (cached by ~200m grid).
+ */
+export async function reverseGeocodeDeviceCoords(
+  lat: number,
+  lng: number
+): Promise<{ area?: string; city?: string; region?: string; country?: string; countryCode?: string } | null> {
+  const cacheKey = `${lat.toFixed(3)},${lng.toFixed(3)}`;
+  const cached = reverseCache.get(cacheKey);
+  if (cached) return cached;
+
+  const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+    lat
+  )}&lon=${encodeURIComponent(lng)}&zoom=16&addressdetails=1`;
+
+  const data = (await fetchJsonWithTimeout(url, 4500)) as {
+    name?: string;
+    display_name?: string;
+    address?: {
+      road?: string;
+      neighbourhood?: string;
+      suburb?: string;
+      village?: string;
+      town?: string;
+      city?: string;
+      county?: string;
+      state_district?: string;
+      state?: string;
+      country?: string;
+      country_code?: string;
+    };
+  } | null;
+
+  if (!data) return null;
+  const addr = data.address ?? {};
+  const locality =
+    addr.neighbourhood ||
+    addr.suburb ||
+    addr.road ||
+    addr.village ||
+    data.name ||
+    undefined;
+  const city = addr.city || addr.town || addr.village || addr.state_district || addr.county || undefined;
+  const region = addr.state || undefined;
+  const country = addr.country || undefined;
+  const countryCode = addr.country_code ? addr.country_code.toUpperCase() : undefined;
+
+  const result = {
+    area: locality && locality !== city ? `${locality}${city ? `, ${city}` : ''}` : city,
+    city,
+    region,
+    country,
+    countryCode,
+  };
+  reverseCache.set(cacheKey, result);
+  return result;
+}
+

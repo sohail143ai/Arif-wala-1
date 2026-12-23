@@ -14,6 +14,8 @@ interface PlaceSearchInputProps {
   placeholder?: string;
   onFocusField?: () => void;
   onSelect: (location: CityLocation) => void;
+  onClear?: () => void;
+  rightAction?: React.ReactNode;
 }
 
 export function PlaceSearchInput({
@@ -23,6 +25,8 @@ export function PlaceSearchInput({
   placeholder = 'Search any city, chowk, or road in Pakistan…',
   onFocusField,
   onSelect,
+  onClear,
+  rightAction,
 }: PlaceSearchInputProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -57,9 +61,12 @@ export function PlaceSearchInput({
 
   return (
     <div ref={wrapperRef} className="relative">
-      <label htmlFor={id} className="block text-[11px] font-medium text-slate-500">
-        {label}
-      </label>
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={id} className="block text-[11px] font-medium text-slate-500">
+          {label}
+        </label>
+        {rightAction}
+      </div>
 
       <div className="relative mt-0.5 flex items-center">
         <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-slate-400" />
@@ -86,6 +93,15 @@ export function PlaceSearchInput({
             type="button"
             onClick={() => setQuery('')}
             aria-label="Clear search"
+            className="absolute right-2 rounded-md p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        ) : !isOpen && value.name && onClear ? (
+          <button
+            type="button"
+            onClick={onClear}
+            aria-label="Clear selected location"
             className="absolute right-2 rounded-md p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
           >
             <X className="h-3.5 w-3.5" />

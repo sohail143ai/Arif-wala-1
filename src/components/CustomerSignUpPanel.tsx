@@ -507,7 +507,10 @@ export function CustomerSignUpPanel({
         /* Customer Sign Up Form */
         <div className="space-y-4">
           <div className="px-0.5">
-            <h2 className="font-display text-lg font-extrabold text-slate-900">
+            <p className="text-[11px] font-bold tracking-wide text-emerald-700">
+              Welcome to Arifwala
+            </p>
+            <h2 className="mt-0.5 font-display text-lg font-extrabold text-slate-900">
               Customer Sign Up
             </h2>
           </div>

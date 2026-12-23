@@ -54,7 +54,7 @@ export function AppTafseelModal({
           <div className="flex items-center gap-3">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-[#0F172A] shadow-md ring-2 ring-[#A7F432]/40">
               <img
-                src="/public/assets/aistudio/Screenshot_2026-12-22-17-06-02-14_ae33c6f1cf6771e633bcb779de95c7e0_19cbf66b.jpg"
+                src="/assets/aistudio/Screenshot_2026-12-22-17-06-02-14_ae33c6f1cf6771e633bcb779de95c7e0_19cbf66b.jpg"
                 alt="Arifwala PK Logo"
                 className="h-full w-full scale-110 object-cover"
               />
