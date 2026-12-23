@@ -169,7 +169,6 @@ export function WorldLeafletMap({
   const lastCameraKeyRef = useRef<string>('');
   const lastRouteKeyRef = useRef<string>('');
 
-  // Keep latest callbacks in refs so Leaflet & geolocation listeners never go stale
   const onMapClickRef = useRef(onMapClickLocation);
   const selectionTargetRef = useRef(selectionTarget);
   const activeRideRef = useRef(activeRide);
@@ -195,7 +194,6 @@ export function WorldLeafletMap({
     onLiveGpsErrorRef.current = onLiveGpsError;
   });
 
-  // Live device coordinates prioritize real-time watchPosition fix, falling back to parent prop
   const effectiveLocation = useMemo<{ lat: number; lng: number } | null>(
     () =>
       localGpsFix
@@ -329,7 +327,6 @@ export function WorldLeafletMap({
     [stopMapGpsWatch]
   );
 
-  // Run navigator.geolocation.watchPosition with enableHighAccuracy: true whenever liveTracking is active
   useEffect(() => {
     if (liveTracking) {
       startMapGpsWatch(false);
@@ -341,7 +338,6 @@ export function WorldLeafletMap({
     };
   }, [liveTracking, startMapGpsWatch, stopMapGpsWatch]);
 
-  // Sync camera whenever parent requests focus on device GPS location or Pakistan preset
   useEffect(() => {
     if (!focusCamera) return;
     setCameraTrigger(focusCamera);
@@ -354,7 +350,6 @@ export function WorldLeafletMap({
     return () => window.clearInterval(id);
   }, []);
 
-  // Initialize Leaflet map once without any hardcoded Arifwala center
   useEffect(() => {
     const el = mapContainerRef.current;
     if (!el || mapRef.current) return;
@@ -374,7 +369,6 @@ export function WorldLeafletMap({
     L.control.zoom({ position: 'bottomright' }).addTo(map);
     map.attributionControl.setPrefix(false);
 
-    // Dedicated panes so the live device nukta is always visible above pickup/drop markers
     const accPane = map.createPane('deviceAccuracyPane');
     accPane.style.zIndex = '640';
     accPane.style.pointerEvents = 'none';
@@ -420,7 +414,6 @@ export function WorldLeafletMap({
     };
   }, []);
 
-  // Update tile layer based on Map / Satellite / Terrain selection
   useEffect(() => {
     const group = tileGroupRef.current;
     if (!group) return;
@@ -454,7 +447,6 @@ export function WorldLeafletMap({
     }
   }, [mapType]);
 
-  // Camera focus trigger
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !cameraTrigger.key || lastCameraKeyRef.current === cameraTrigger.key) {
@@ -466,7 +458,6 @@ export function WorldLeafletMap({
     });
   }, [cameraTrigger]);
 
-  // Follow device live GPS
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !liveTracking || !followDevice || !effectiveLocation) return;
@@ -496,7 +487,6 @@ export function WorldLeafletMap({
     [activeRide, drop.lat, drop.lng]
   );
 
-  // Compute and draw route via free OpenStreetMap OSRM service (with geodesic fallback)
   useEffect(() => {
     const map = mapRef.current;
     const group = routeGroupRef.current;
@@ -581,7 +571,6 @@ export function WorldLeafletMap({
         const latlngs: Array<[number, number]> = coords.map(([lng, lat]) => [lat, lng]);
         group.clearLayers();
 
-        // Dark outer road line + lime core highlight
         L.polyline(latlngs, {
           color: '#0F172A',
           weight: 6,
@@ -619,7 +608,6 @@ export function WorldLeafletMap({
     };
   }, [hasOrigin, hasDest, routeOrigin.lat, routeOrigin.lng, routeDest.lat, routeDest.lng]);
 
-  // Accuracy circle & live device marker ("map ka nukta")
   useEffect(() => {
     const accGroup = accuracyGroupRef.current;
     const userGroup = userGroupRef.current;
@@ -717,7 +705,6 @@ export function WorldLeafletMap({
     marker.addTo(userGroup);
   }, [effectiveLocation, effectiveLocationInfo]);
 
-  // GPS breadcrumb trail
   useEffect(() => {
     const group = trailGroupRef.current;
     if (!group) return;
@@ -734,7 +721,6 @@ export function WorldLeafletMap({
     ).addTo(group);
   }, [gpsTrail]);
 
-  // Pakistan City Hub markers when zoomed out
   useEffect(() => {
     const group = hubsGroupRef.current;
     if (!group) return;
@@ -776,7 +762,6 @@ export function WorldLeafletMap({
     });
   }, [activeRide, currentZoom, presets]);
 
-  // Pickup & Drop markers (only shown when selected)
   useEffect(() => {
     const group = markersGroupRef.current;
     if (!group) return;
@@ -831,7 +816,7 @@ export function WorldLeafletMap({
     if (!base) return [];
     const offsets = [
       { id: 'av1', dLat: 0.012, dLng: 0.015, kind: 'car' as const },
-      { id: 'av2', dLat: -0.010, dLng: 0.017, kind: 'bike' as const },
+      { id: 'av2', dLat: -0.01, dLng: 0.017, kind: 'bike' as const },
       { id: 'av3', dLat: 0.016, dLng: -0.013, kind: 'car' as const },
       { id: 'av4', dLat: -0.013, dLng: -0.015, kind: 'truck' as const },
     ];
@@ -845,7 +830,6 @@ export function WorldLeafletMap({
     }));
   }, [hasOrigin, routeOrigin.lat, routeOrigin.lng, effectiveLocation?.lat, effectiveLocation?.lng, tick]);
 
-  // Ambient vehicles layer
   useEffect(() => {
     const group = ambientGroupRef.current;
     if (!group) return;
@@ -903,7 +887,6 @@ export function WorldLeafletMap({
     };
   }, [activeRide, routePath]);
 
-  // Active assigned driver moving marker
   useEffect(() => {
     const group = driverGroupRef.current;
     if (!group) return;
@@ -934,7 +917,6 @@ export function WorldLeafletMap({
       {/* Top Floating Controls: Live GPS Bar */}
       <div className="pointer-events-none absolute inset-x-3 top-3 z-[1000] flex flex-col gap-2 lg:inset-x-4 lg:top-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          {/* Compact Live GPS & Online Device Location Control Bar */}
           <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white/95 px-2.5 py-1.5 text-[11px] shadow-sm backdrop-blur-md">
             {!isOnline || locationStatus === 'offline' ? (
               <WifiOff className="h-3.5 w-3.5 shrink-0 text-red-600" />

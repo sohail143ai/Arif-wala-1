@@ -192,16 +192,25 @@ export function formatDevicePlaceLabel(info: DeviceLocationInfo): string {
   return `${info.lat.toFixed(4)}° N, ${info.lng.toFixed(4)}° E`;
 }
 
-const reverseCache = new Map<string, { area?: string; city?: string; region?: string; country?: string; countryCode?: string }>();
+const reverseCache = new Map<
+  string,
+  { area?: string; city?: string; region?: string; country?: string; countryCode?: string }
+>();
 
 /**
  * Resolves exact street / mohalla / city name for live GPS coordinates
- * using OpenStreetMap Nominatim (cached by ~200m grid).
+ * using OpenStreetMap Nominatim (cached by ~110m grid).
  */
 export async function reverseGeocodeDeviceCoords(
   lat: number,
   lng: number
-): Promise<{ area?: string; city?: string; region?: string; country?: string; countryCode?: string } | null> {
+): Promise<{
+  area?: string;
+  city?: string;
+  region?: string;
+  country?: string;
+  countryCode?: string;
+} | null> {
   const cacheKey = `${lat.toFixed(3)},${lng.toFixed(3)}`;
   const cached = reverseCache.get(cacheKey);
   if (cached) return cached;
@@ -237,7 +246,13 @@ export async function reverseGeocodeDeviceCoords(
     addr.village ||
     data.name ||
     undefined;
-  const city = addr.city || addr.town || addr.village || addr.state_district || addr.county || undefined;
+  const city =
+    addr.city ||
+    addr.town ||
+    addr.village ||
+    addr.state_district ||
+    addr.county ||
+    undefined;
   const region = addr.state || undefined;
   const country = addr.country || undefined;
   const countryCode = addr.country_code ? addr.country_code.toUpperCase() : undefined;

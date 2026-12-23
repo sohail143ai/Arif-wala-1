@@ -618,7 +618,10 @@ export default function App() {
       lastReverseGridRef.current = gridKey;
 
       reverseGeocodeDeviceCoords(lat, lng).then((geo) => {
-        if (!geo || (!geo.area && !geo.city)) return;
+        if (!geo || (!geo.area && !geo.city)) {
+          lastReverseGridRef.current = '';
+          return;
+        }
         const placeName = geo.area || geo.city || '';
         const accText = accuracyMeters != null ? ` (±${Math.round(accuracyMeters)}m)` : '';
 

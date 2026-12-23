@@ -162,7 +162,10 @@ export function useAutocompleteSuggestions(
             const lng = Number(item.lon);
             if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
 
-            const parts = (item.display_name || '').split(',').map((s) => s.trim()).filter(Boolean);
+            const parts = (item.display_name || '')
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean);
             const primaryName =
               item.name?.trim() ||
               item.address?.road ||
