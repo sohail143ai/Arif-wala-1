@@ -40,8 +40,9 @@ import {
   getMethodStatusSummary,
 } from './DriverPaymentsPanel';
 import { DriverHubTab } from './DriverProfileHub';
+import defaultDriverPhoto from '../assets/images/driver_avatar_1_1797943695805.jpg';
 
-const DEFAULT_DRIVER_PHOTO = '/src/assets/images/driver_avatar_1_1797943695805.jpg';
+const DEFAULT_DRIVER_PHOTO = defaultDriverPhoto;
 
 export type DriverPageView = 'home' | 'radar' | 'intercity' | 'wallet';
 export type DriverThemeMode = 'auto' | 'light' | 'dark';
@@ -156,7 +157,7 @@ export function DriverSideDrawer({
     {
       id: 'radar',
       label: 'City Radar',
-      meta: 'All PK',
+      meta: 'Punjab',
       Icon: Radar,
       active: activeView === 'radar' && !activeHub && !activePayment,
       onClick: () => {

@@ -70,8 +70,8 @@ export function AppTafseelModal({
               </div>
               <p className="text-xs font-semibold text-slate-500 dark:text-neutral-400">
                 {lang === 'ur'
-                  ? 'پاکستان کی شفاف فیئر-فیئر رائیڈ اور کارگو سروس'
-                  : 'Pakistan Fair-Fare Ride, Intercity & Cargo Network'}
+                  ? 'صوبہ پنجاب کے ڈرائیورز اور مسافروں کے لیے شفاف رائیڈ اور کارگو سروس'
+                  : 'Currently serving Punjab Province for Drivers & Passengers'}
               </p>
             </div>
           </div>
@@ -101,7 +101,7 @@ export function AppTafseelModal({
         {/* Navigation Tabs */}
         <div className="flex border-b border-slate-100 bg-white px-4 overflow-x-auto no-scrollbar dark:border-neutral-800 dark:bg-neutral-900">
           {[
-            { id: 'about' as const, ur: 'تعارف', en: 'Overview' },
+            { id: 'about' as const, ur: 'تعارف', en: 'App Policy' },
             { id: 'services' as const, ur: 'سروسز', en: 'Services' },
             { id: 'bidding' as const, ur: 'کرایہ کیسے طے ہوتا ہے؟', en: 'Fare Bidding' },
             { id: 'driver' as const, ur: 'ڈرائیور اور کمائی', en: 'Driver Guide' },
@@ -120,7 +120,7 @@ export function AppTafseelModal({
                     : 'border-transparent text-slate-500 hover:text-slate-900 dark:text-neutral-400 dark:hover:text-white'
                 }`}
               >
-                {lang === 'ur' ? tab.ur : tab.en}
+                {lang === 'ur' && tab.id !== 'about' ? tab.ur : tab.en}
               </button>
             );
           })}
@@ -128,82 +128,44 @@ export function AppTafseelModal({
 
         {/* Content Body */}
         <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5 text-left text-slate-800 dark:text-neutral-200">
-          {/* TAB 1: ABOUT / OVERVIEW */}
+          {/* TAB 1: ABOUT / APP POLICY (English) */}
           {activeTab === 'about' && (
             <div className="space-y-4">
               <div className="rounded-2xl bg-emerald-50/70 p-4 border border-emerald-100 dark:bg-emerald-950/30 dark:border-emerald-900/50">
                 <h3 className="font-display text-base font-extrabold text-slate-900 dark:text-white">
-                  {lang === 'ur' ? 'Arifwala PK کیا ہے؟' : 'What is Arifwala PK?'}
+                  Arifwala PK Official App Policy &amp; Terms
                 </h3>
-                <p className="mt-1.5 text-xs sm:text-sm leading-relaxed text-slate-700 dark:text-neutral-300">
-                  {lang === 'ur'
-                    ? 'Arifwala PK پاکستان کا جدید، منصفانہ اور شفاف رائیڈ ہیلنگ اور کارگو پلیٹ فارم ہے۔ یہاں مسافر اور ڈرائیور بغیر کسی خودکار یا مصنوعی اضافی کرائے (Surge Pricing) کے، براہ راست اپنی پسند اور رضامندی سے کرایہ طے کرتے ہیں۔'
-                    : 'Arifwala PK is Pakistan’s transparent fair-fare ride hailing and cargo platform. Passengers and drivers agree directly on fares without forced surge multipliers or hidden corporate deductions.'}
+                <p className="mt-2 text-xs sm:text-sm leading-relaxed text-slate-700 dark:text-neutral-300">
+                  Welcome to Arifwala PK. This policy governs your use of our fair-fare ride-hailing, intercity travel, and cargo transport platform across Pakistan. By accessing or using our app, you agree to abide by these clear operational guidelines.
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="rounded-2xl border border-slate-200 p-3.5 bg-white dark:border-neutral-800 dark:bg-neutral-900">
-                  <div className="flex items-center gap-2.5">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                      <Car className="h-4 w-4" />
-                    </span>
-                    <span className="font-bold text-xs text-slate-900 dark:text-white">
-                      {lang === 'ur' ? 'اپنی مرضی کا کرایہ' : 'You Choose Your Fare'}
-                    </span>
-                  </div>
-                  <p className="mt-2 text-xs text-slate-600 dark:text-neutral-400">
-                    {lang === 'ur'
-                      ? 'مسافر تجویز کردہ کرائے میں کمی بیشی کر سکتا ہے اور ڈرائیور مرضی کے مطابق قبول یا جوابی پیشکش کرتا ہے۔'
-                      : 'Riders offer what they wish to pay; drivers accept or submit transparent counter-offers.'}
+              <div className="space-y-3">
+                <div className="rounded-2xl border border-slate-200 p-4 bg-white dark:border-neutral-800 dark:bg-neutral-900 space-y-1.5">
+                  <h4 className="font-bold text-xs text-slate-900 dark:text-white">1. Fair-Fare Bidding Model</h4>
+                  <p className="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">
+                    Arifwala PK operates on an open fair-fare negotiation system. Passengers offer their proposed ride fee, and nearby verified drivers review and accept or submit counter-offers. All fares are agreed upon mutually without mandatory corporate surge multipliers.
                   </p>
                 </div>
 
-                <div className="rounded-2xl border border-slate-200 p-3.5 bg-white dark:border-neutral-800 dark:bg-neutral-900">
-                  <div className="flex items-center gap-2.5">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
-                      <Receipt className="h-4 w-4" />
-                    </span>
-                    <span className="font-bold text-xs text-slate-900 dark:text-white">
-                      {lang === 'ur' ? 'الگ الگ شفاف کھاتے' : '3 Separate Ledgers'}
-                    </span>
-                  </div>
-                  <p className="mt-2 text-xs text-slate-600 dark:text-neutral-400">
-                    {lang === 'ur'
-                      ? 'ڈرائیور کی اصل کمائی، کمپنی فیس اور سرکاری ٹیکس کا واضح حساب بغیر کسی خفیہ کٹوتی کے دستیاب ہے۔'
-                      : 'Driver Net Earnings, Company Khata, and Govt Tax are tracked in separate transparent ledgers.'}
+                <div className="rounded-2xl border border-slate-200 p-4 bg-white dark:border-neutral-800 dark:bg-neutral-900 space-y-1.5">
+                  <h4 className="font-bold text-xs text-slate-900 dark:text-white">2. User Account Security &amp; Verification</h4>
+                  <p className="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">
+                    All accounts require secure Google authentication and valid phone verification. For driver partners and registered customers, CNIC photo verification and OTP security codes are mandatory to prevent fraudulent bookings and ensure passenger safety.
                   </p>
                 </div>
 
-                <div className="rounded-2xl border border-slate-200 p-3.5 bg-white dark:border-neutral-800 dark:bg-neutral-900">
-                  <div className="flex items-center gap-2.5">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300">
-                      <Shield className="h-4 w-4" />
-                    </span>
-                    <span className="font-bold text-xs text-slate-900 dark:text-white">
-                      {lang === 'ur' ? '1122 ریسکیو انٹیگریشن' : '1122 Rescue Integration'}
-                    </span>
-                  </div>
-                  <p className="mt-2 text-xs text-slate-600 dark:text-neutral-400">
-                    {lang === 'ur'
-                      ? 'سفر کے دوران ہنگامی صورتحال کے لیے 1122 ریسکیو، 15 پولیس، اور لائیو لوکیشن ایس ایم ایس فوری دستیاب ہے۔'
-                      : 'Instant emergency buttons for Rescue 1122, Police 15, and live SMS location sharing.'}
+                <div className="rounded-2xl border border-slate-200 p-4 bg-white dark:border-neutral-800 dark:bg-neutral-900 space-y-1.5">
+                  <h4 className="font-bold text-xs text-slate-900 dark:text-white">3. Transparent Fee &amp; Tax Ledgers</h4>
+                  <p className="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">
+                    Driver earnings, platform commission percentages, and government withholding/sales taxes are calculated in three separate, transparent ledgers. Commission rates are capped transparently as configured in the master admin settings.
                   </p>
                 </div>
 
-                <div className="rounded-2xl border border-slate-200 p-3.5 bg-white dark:border-neutral-800 dark:bg-neutral-900">
-                  <div className="flex items-center gap-2.5">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                      <Compass className="h-4 w-4" />
-                    </span>
-                    <span className="font-bold text-xs text-slate-900 dark:text-white">
-                      {lang === 'ur' ? 'پورے پاکستان میں سروس' : 'All Pakistan Routes'}
-                    </span>
-                  </div>
-                  <p className="mt-2 text-xs text-slate-600 dark:text-neutral-400">
-                    {lang === 'ur'
-                      ? 'شہر کے اندر فوری سواری کے علاوہ موٹروے انٹرسٹی سفر اور کارگو پارسل ڈلیوری بھی شامل ہے۔'
-                      : 'City rides, intercity motorway travels, and goods cargo deliveries across all Pakistani cities.'}
+                <div className="rounded-2xl border border-slate-200 p-4 bg-white dark:border-neutral-800 dark:bg-neutral-900 space-y-1.5">
+                  <h4 className="font-bold text-xs text-slate-900 dark:text-white">4. Privacy &amp; Live Location Tracking</h4>
+                  <p className="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">
+                    Device GPS coordinates and contact numbers are used exclusively for ride matching, navigation, and emergency support. We do not sell or share personal data with external third parties.
                   </p>
                 </div>
               </div>

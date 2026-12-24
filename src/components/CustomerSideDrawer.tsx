@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
   Ambulance,
+  Banknote,
+  Building2,
   Car,
   ChevronDown,
   ChevronRight,
@@ -15,12 +17,13 @@ import {
   Settings,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
   Truck,
   User,
   Wallet,
   X,
 } from 'lucide-react';
-import { AppSection, CustomerProfile } from '../types/ride';
+import { AppSection, CustomerProfile, PaymentMethod } from '../types/ride';
 import { formatINR } from '../utils/fare';
 import { AccountScreenTab } from './CustomerAccountScreens';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -40,6 +43,8 @@ interface CustomerSideDrawerProps {
   walletBalance: number;
   rideTier: CustomerRideTier;
   onChangeRideTier: (tier: CustomerRideTier) => void;
+  paymentMethod?: PaymentMethod;
+  onChangePaymentMethod?: (method: PaymentMethod) => void;
   locationLabel?: string;
   currentCityLabel?: string;
   onOpenCityMenu: () => void;
@@ -63,6 +68,8 @@ export function CustomerSideDrawer({
   walletBalance,
   rideTier,
   onChangeRideTier,
+  paymentMethod = 'cash',
+  onChangePaymentMethod,
   locationLabel,
   currentCityLabel,
   onOpenCityMenu,
@@ -74,6 +81,7 @@ export function CustomerSideDrawer({
 }: CustomerSideDrawerProps) {
   const [sosOpen, setSosOpen] = useState(false);
   const [tierOpen, setTierOpen] = useState(false);
+  const [paymentOpen, setPaymentOpen] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -209,6 +217,41 @@ export function CustomerSideDrawer({
 
   const activeTierLabel =
     rideTiers.find((t) => t.id === rideTier)?.label ?? 'Economy Ride';
+
+  const paymentOptions: Array<{
+    id: PaymentMethod;
+    label: string;
+    subtitle: string;
+    Icon: typeof Banknote;
+  }> = [
+    {
+      id: 'easypaisa',
+      label: 'EasyPaisa',
+      subtitle: 'Pay via EasyPaisa mobile wallet',
+      Icon: Smartphone,
+    },
+    {
+      id: 'jazzcash',
+      label: 'JazzCash',
+      subtitle: 'Pay via JazzCash mobile wallet',
+      Icon: Wallet,
+    },
+    {
+      id: 'cash',
+      label: 'Cash',
+      subtitle: 'Pay cash directly to driver',
+      Icon: Banknote,
+    },
+    {
+      id: 'bank',
+      label: 'Bank',
+      subtitle: 'Transfer via Bank / IBAN',
+      Icon: Building2,
+    },
+  ];
+
+  const activePaymentLabel =
+    paymentOptions.find((p) => p.id === paymentMethod)?.label ?? 'Cash';
 
   return (
     <div
@@ -361,6 +404,81 @@ export function CustomerSideDrawer({
               </span>
               <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
             </button>
+
+            {/* Payment Method Selector: EasyPaisa, JazzCash, Cash, Bank */}
+            {onChangePaymentMethod && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setPaymentOpen((v) => !v)}
+                  aria-expanded={paymentOpen}
+                  className="flex min-h-[50px] w-full items-center justify-between gap-3 rounded-xl px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+                >
+                  <span className="flex items-center gap-3 whitespace-nowrap">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#A7F432]/30 text-slate-900">
+                      <Wallet className="h-4.5 w-4.5" />
+                    </span>
+                    <span>Payment Method</span>
+                  </span>
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                    <span className="whitespace-nowrap">{activePaymentLabel}</span>
+                    <ChevronDown
+                      className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
+                        paymentOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </span>
+                </button>
+
+                {paymentOpen && (
+                  <div className="mt-1.5 ml-3 mr-1 space-y-1.5 border-l border-slate-200 pl-3">
+                    {paymentOptions.map(({ id, label, subtitle, Icon }) => {
+                      const selected = paymentMethod === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            onChangePaymentMethod(id);
+                            onNotify(`Payment method set to ${label}`);
+                          }}
+                          className={`flex min-h-[46px] w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer ${
+                            selected
+                              ? 'border-slate-900 bg-slate-900 text-white'
+                              : 'border-slate-200 bg-white text-slate-800 hover:border-slate-900'
+                          }`}
+                        >
+                          <span className="flex min-w-0 items-center gap-2.5">
+                            <Icon
+                              className={`h-4 w-4 shrink-0 ${
+                                selected ? 'text-[#A7F432]' : 'text-slate-600'
+                              }`}
+                            />
+                            <span className="min-w-0">
+                              <span className="block text-xs font-bold leading-tight">
+                                {label}
+                              </span>
+                              <span
+                                className={`mt-0.5 block truncate text-[10px] leading-tight ${
+                                  selected ? 'text-slate-300' : 'text-slate-500'
+                                }`}
+                              >
+                                {subtitle}
+                              </span>
+                            </span>
+                          </span>
+                          {selected && (
+                            <span className="shrink-0 text-[11px] font-bold text-[#A7F432]">
+                              Active
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Ride Tier Selector: Economy Ride, Comfort Ride, Premium Ride */}
             <div className="pt-1">

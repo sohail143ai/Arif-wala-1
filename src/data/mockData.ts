@@ -8,8 +8,13 @@ import {
   WalletTransaction,
   WorldRegionPreset,
 } from '../types/ride';
+import freightBannerImg from '../assets/images/freight_cargo_banner_1797943698161.jpg';
+import driverAvatar1Img from '../assets/images/driver_avatar_1_1797943695805.jpg';
+import driverAvatar2Img from '../assets/images/driver_avatar_2_1797943698239.jpg';
+import driverAvatar3Img from '../assets/images/driver_avatar_3_1797943699977.jpg';
+import driverAvatar4Img from '../assets/images/driver_avatar_4_1797943696303.jpg';
 
-export const FREIGHT_BANNER_URL = '/src/assets/images/freight_cargo_banner_1797943698161.jpg';
+export const FREIGHT_BANNER_URL = freightBannerImg;
 
 export const VEHICLE_OPTIONS: VehicleOption[] = [
   {
@@ -105,7 +110,7 @@ export const DRIVER_ROSTER: DriverProfile[] = [
   {
     id: 'drv_1',
     name: 'Bilal Ahmed',
-    avatarUrl: '/src/assets/images/driver_avatar_1_1797943695805.jpg',
+    avatarUrl: driverAvatar1Img,
     rating: 4.9,
     trips: 1842,
     vehicleModel: 'Suzuki WagonR AC',
@@ -118,7 +123,7 @@ export const DRIVER_ROSTER: DriverProfile[] = [
   {
     id: 'drv_2',
     name: 'Hamza Tariq',
-    avatarUrl: '/src/assets/images/driver_avatar_2_1797943698239.jpg',
+    avatarUrl: driverAvatar2Img,
     rating: 4.82,
     trips: 964,
     vehicleModel: 'Honda City AC',
@@ -131,7 +136,7 @@ export const DRIVER_ROSTER: DriverProfile[] = [
   {
     id: 'drv_3',
     name: 'Ayesha Malik',
-    avatarUrl: '/src/assets/images/driver_avatar_3_1797943699977.jpg',
+    avatarUrl: driverAvatar3Img,
     rating: 4.95,
     trips: 1215,
     vehicleModel: 'Toyota Yaris AC',
@@ -144,7 +149,7 @@ export const DRIVER_ROSTER: DriverProfile[] = [
   {
     id: 'drv_4',
     name: 'Imran Qureshi',
-    avatarUrl: '/src/assets/images/driver_avatar_4_1797943696303.jpg',
+    avatarUrl: driverAvatar4Img,
     rating: 4.86,
     trips: 2410,
     vehicleModel: 'Suzuki Ravi Pickup',
@@ -424,7 +429,7 @@ export const CITIES: Record<CityConfig['id'], CityConfig> = {
 };
 
 export const WORLD_PRESETS: WorldRegionPreset[] = [
-  { id: 'pakistan', label: 'All Pakistan', group: 'global', center: { lat: 30.3753, lng: 69.3451 }, zoom: 6 },
+  { id: 'pakistan', label: 'Suba Punjab', group: 'global', center: { lat: 31.1704, lng: 72.7097 }, zoom: 7 },
   { id: 'lahore', label: 'Lahore', group: 'pakistan', center: { lat: 31.5204, lng: 74.3587 }, zoom: 12, cityId: 'lahore' },
   { id: 'karachi', label: 'Karachi', group: 'pakistan', center: { lat: 24.8607, lng: 67.0011 }, zoom: 12, cityId: 'karachi' },
   { id: 'islamabad', label: 'Islamabad', group: 'pakistan', center: { lat: 33.6844, lng: 73.0479 }, zoom: 12, cityId: 'islamabad' },

@@ -34,7 +34,7 @@ export function PakistanCitiesModal({
   onViewAllPakistan,
 }: PakistanCitiesModalProps) {
   const [query, setQuery] = useState('');
-  const [province, setProvince] = useState<'All' | PakistanProvince>('All');
+  const [province, setProvince] = useState<'All' | PakistanProvince>('Punjab');
 
   const { suggestions, isLoading, resetSession } = useAutocompleteSuggestions(
     query,
@@ -101,8 +101,8 @@ export function PakistanCitiesModal({
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-neutral-400">
               {isDriverMode
-                ? 'Shahar, gaon, mohalla ya gali search karein (Driver Area)'
-                : 'Koi bhi shahar, gaon, mohalla ya gali chunein'}
+                ? 'Filhaal yeh service sirf Suba Punjab ke liye hai (Drivers & Passengers)'
+                : 'Filhaal yeh service sirf Suba Punjab ke shahar, gaon aur stops ke liye hai'}
             </p>
           </div>
           <button
@@ -115,6 +115,11 @@ export function PakistanCitiesModal({
           </button>
         </div>
 
+        {/* Active Service Region Banner */}
+        <div className="border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-[11px] font-bold text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200">
+          Service Area: Abhi sirf Suba Punjab (Drivers &amp; Passengers ke liye active)
+        </div>
+
         {/* Search Input (Cities + Live Gaon/Mohalla/Gali via OpenStreetMap) */}
         <div className="border-b border-slate-100 px-4 py-3 dark:border-neutral-800">
           <div className="relative flex items-center">
@@ -123,7 +128,7 @@ export function PakistanCitiesModal({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Shahar, gaon, chak, mohalla, sector ya gali likhein…"
+              placeholder="Shahar, gaon, chak, bus stop, adda, station ya gali likhein…"
               autoFocus
               className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-9 text-sm font-medium text-slate-900 outline-none transition-colors focus:border-slate-900 focus:bg-white placeholder:text-slate-400 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:focus:border-[#A7F432] dark:placeholder:text-neutral-500"
             />
@@ -181,10 +186,10 @@ export function PakistanCitiesModal({
                 </span>
                 <span>
                   <span className="block text-xs font-bold text-slate-900 dark:text-white">
-                    All Pakistan Map View
+                    Punjab Map View
                   </span>
                   <span className="block text-[11px] text-slate-600 dark:text-neutral-400">
-                    Current: {currentCityLabel || 'Pakistan'}
+                    Current: {currentCityLabel || 'Punjab'}
                   </span>
                 </span>
               </span>
@@ -229,7 +234,7 @@ export function PakistanCitiesModal({
           <div>
             <div className="mb-1.5 flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-neutral-400">
-                {province === 'All' ? 'All Pakistan Cities & Towns' : `${province} Cities & Towns`}
+                {province === 'All' ? 'Listed Cities & Towns (Punjab Active)' : `${province} Cities & Towns`}
               </span>
               <span className="font-mono text-[11px] font-semibold tabular-nums text-slate-400 dark:text-neutral-500">
                 {filteredLocations.length}

@@ -78,7 +78,7 @@ const FAQS = [
   },
   {
     q: 'Driver radar ki range kitni hai?',
-    a: 'City Ride ke liye driver radar ki had 3 km hai. City to City rides pure Pakistan se bagair kisi distance limit ke aa sakti hain.',
+    a: 'City Ride ke liye driver radar ki had 3 km hai. Filhaal yeh service driver aur passenger dono ke liye sirf Suba Punjab mein active hai.',
   },
   {
     q: 'Payment ke kaunse tarike available hain?',
@@ -337,7 +337,7 @@ export function CustomerAccountScreens({
               </button>
             )}
             <span className="mt-0.5 text-[10px] text-slate-400 dark:text-neutral-500">
-              Version 2.4.0 · All Pakistan Network
+              Version 2.4.0 · Punjab Province Service
             </span>
           </div>
         </div>

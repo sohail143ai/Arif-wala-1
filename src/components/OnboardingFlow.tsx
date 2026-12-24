@@ -273,7 +273,7 @@ export function OnboardingFlow({
               Arifwala <span className="text-[#01411C] dark:text-[#A7F432]">PK</span>
             </h1>
             <p className="mt-2 text-sm text-slate-500 dark:text-neutral-400">
-              {mode === 'driver' ? 'Driver Partner App · Pure Pakistan' : 'Apna Kiraya Khud Tay Karein'}
+              {mode === 'driver' ? 'Driver Partner App · Suba Punjab' : 'Apna Kiraya Khud Tay Karein'}
             </p>
             <button
               type="button"

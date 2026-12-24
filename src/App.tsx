@@ -466,7 +466,7 @@ export default function App() {
   const [userLocationInfo, setUserLocationInfo] = useState<DeviceLocationInfo | null>(null);
   const [locationStatus, setLocationStatus] = useState<LocationStatus>('checking');
   const [locationStatusMessage, setLocationStatusMessage] = useState<string>(
-    'Checking live GPS · All Pakistan Map…'
+    'Checking live GPS · Suba Punjab Map…'
   );
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -545,6 +545,12 @@ export default function App() {
   const [activeRide, setActiveRide] = useState<ActiveRide | null>(null);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
   const offerTimersRef = useRef<number[]>([]);
+  const customerMainRef = useRef<HTMLElement | null>(null);
+
+  const closestOfferEtaMin = useMemo(() => {
+    if (driverOffers.length === 0) return null;
+    return Math.min(...driverOffers.map((o) => o.etaMin));
+  }, [driverOffers]);
 
   // Persisted user data
   const [rideHistory, setRideHistory] = useState<CompletedRide[]>(
@@ -1071,7 +1077,7 @@ export default function App() {
         setLocatingDevice(false);
         setLiveTracking(false);
         setLocationStatus('offline');
-        setLocationStatusMessage('Offline · Showing All Pakistan Map');
+        setLocationStatusMessage('Offline · Showing Punjab Map');
         if (!isInitialAuto) {
           showNotice('Device is offline — reconnect internet or allow GPS');
         }
@@ -1478,7 +1484,7 @@ export default function App() {
     setFollowDevice(false);
     setCustomIntercityDrop(null);
     if (preset.id === 'pakistan') {
-      showNotice('All Pakistan Map — tap any city pin or search anywhere in Pakistan');
+      showNotice('Suba Punjab Map — Filhaal service sirf Punjab ke liye hai');
       return;
     }
     if (preset.cityId) {
@@ -1778,6 +1784,7 @@ export default function App() {
     clearOfferTimers();
     setDriverOffers([]);
     setBookingStage('bidding');
+    customerMainRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
 
     // Publish this real customer booking into Driver Mode requests with exact coordinates
     const realReq: DriverRequestItem = {
@@ -2658,6 +2665,8 @@ export default function App() {
                     setVehicleId(tier === 'economy' ? 'mini' : 'sedan');
                   }
                 }}
+                paymentMethod={paymentMethod}
+                onChangePaymentMethod={(method) => setPaymentMethod(method)}
                 locationLabel={
                   hasValidLocation(pickup)
                     ? pickup.name
@@ -2733,21 +2742,21 @@ export default function App() {
           onClose={() => setShowCityMenu(false)}
           title={
             cityMenuMode === 'drop'
-              ? 'Select Destination (City, Gaon & Area)'
-              : 'Pakistan Cities, Gaon & Areas'
+              ? 'Select Destination (Punjab Cities, Gaon & Stops)'
+              : 'Punjab Cities, Gaon & Stops'
           }
           currentCityLabel={selectedAreaLabel || (userRole === 'driver' ? driverProfile.city : city.name) || city.name}
           isDriverMode={userRole === 'driver'}
           onViewAllPakistan={() => {
             setActivePresetId('pakistan');
-            setSelectedAreaLabel('All Pakistan');
+            setSelectedAreaLabel('Suba Punjab');
             setFollowDevice(false);
             setFocusCamera({
-              center: { lat: 30.3753, lng: 69.3451 },
-              zoom: 6,
-              key: `all_pk_${Date.now()}`,
+              center: { lat: 31.1704, lng: 72.7097 },
+              zoom: 7,
+              key: `all_punjab_${Date.now()}`,
             });
-            showNotice('All Pakistan Map View');
+            showNotice('Suba Punjab Map View (Drivers & Passengers)');
           }}
           onSelectEntry={(entry: PakistanLocationEntry) => {
             const locObj: CityLocation = {
@@ -2838,12 +2847,26 @@ export default function App() {
           }}
         />
 
-        <main className="flex flex-1 flex-col lg:grid lg:grid-cols-[1fr_380px] lg:overflow-hidden">
+        <main
+          ref={customerMainRef}
+          className={
+            userRole === 'customer'
+              ? 'flex flex-1 flex-col overflow-y-auto bg-[#F4F6F8] dark:bg-black lg:grid lg:grid-cols-[minmax(0,600px)_360px] lg:justify-center lg:gap-6 lg:overflow-hidden lg:px-6 lg:py-5'
+              : 'flex flex-1 flex-col lg:grid lg:grid-cols-[1fr_380px] lg:overflow-hidden'
+          }
+        >
           <section
             aria-label="Interactive OpenStreetMap"
-            className="order-2 h-[34vh] min-h-[260px] w-full border-t border-slate-200 lg:order-1 lg:h-full lg:border-t-0 lg:border-r"
+            className={
+              userRole === 'customer'
+                ? 'order-1 mx-4 mt-3 h-[220px] min-h-[220px] shrink-0 overflow-hidden rounded-2xl border border-slate-300 bg-white shadow-sm dark:border-neutral-700 lg:order-2 lg:mx-0 lg:mt-0 lg:h-[390px] lg:min-h-[390px] lg:w-full lg:self-start'
+                : 'order-2 h-[34vh] min-h-[260px] w-full border-t border-slate-200 lg:order-1 lg:h-full lg:border-t-0 lg:border-r'
+            }
           >
             <WorldLeafletMap
+              compact={userRole === 'customer'}
+              driverOffersCount={userRole === 'customer' ? driverOffers.length : 0}
+              closestOfferEtaMin={userRole === 'customer' ? closestOfferEtaMin : null}
               presets={WORLD_PRESETS}
               activePresetId={activePresetId}
               onSelectPreset={handleSelectWorldPreset}
@@ -2884,8 +2907,13 @@ export default function App() {
 
           <section
             aria-label={userRole === 'driver' ? 'Driver workspace' : 'Booking controls'}
-            className="panel-scroll order-2 flex-1 overflow-y-auto bg-[#F4F6F8] p-4 transition-colors dark:bg-black lg:order-1 lg:h-full lg:p-5"
+            className={
+              userRole === 'customer'
+                ? 'panel-scroll order-2 flex-1 bg-[#F4F6F8] px-4 pt-3 pb-6 transition-colors dark:bg-black lg:order-1 lg:h-full lg:overflow-y-auto lg:p-0 lg:pr-1'
+                : 'panel-scroll order-2 flex-1 overflow-y-auto bg-[#F4F6F8] p-4 transition-colors dark:bg-black lg:order-2 lg:h-full lg:p-5'
+            }
           >
+            <div className={userRole === 'customer' ? 'mx-auto w-full max-w-xl' : ''}>
             {!isOnline ? (
               <NoInternetScreen onRetry={() => window.location.reload()} />
             ) : userRole === 'driver' ? (
@@ -2931,6 +2959,10 @@ export default function App() {
                 paymentOpen={driverPaymentOpen}
                 onChangePaymentOpen={setDriverPaymentOpen}
                 onOpenDriverMenu={() => setIsDrawerOpen(true)}
+                onOpenAllPakistanLocations={() => {
+                  setCityMenuMode('city');
+                  setShowCityMenu(true);
+                }}
               />
             ) : accountTabOpen ? (
               <CustomerAccountScreens
@@ -3563,34 +3595,6 @@ export default function App() {
                       </div>
                     )}
 
-                    <div>
-                      <span className="block text-[11px] font-semibold text-slate-500 mb-2">
-                        Payment Method
-                      </span>
-                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                        {PAYMENT_OPTIONS.map(({ id, label, Icon }) => {
-                          const selected = paymentMethod === id;
-                          return (
-                            <button
-                              key={id}
-                              type="button"
-                              onClick={() => setPaymentMethod(id)}
-                              className={`flex min-h-[42px] flex-col items-center justify-center gap-0.5 rounded-xl border text-[11px] font-semibold transition-colors cursor-pointer ${
-                                selected
-                                  ? 'border-slate-900 bg-slate-900 text-[#A7F432]'
-                                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-400 hover:bg-white'
-                              }`}
-                            >
-                              <Icon className="h-3.5 w-3.5" />
-                              <span>{label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-
-
                     <input
                       type="text"
                       value={rideNote}
@@ -3611,6 +3615,7 @@ export default function App() {
                 </button>
               </div>
             )}
+            </div>
           </section>
         </main>
       </>

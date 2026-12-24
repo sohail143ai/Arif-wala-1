@@ -2,9 +2,11 @@ import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Check,
+  MapPin,
   Power,
   Radar,
   RefreshCw,
+  Search,
   Star,
   X,
 } from 'lucide-react';
@@ -21,6 +23,7 @@ interface DriverCityRadarPanelProps {
   onDeclineRequest: (reqId: string) => void;
   onRefreshRequests: () => void;
   onBack: () => void;
+  onOpenAllPakistanLocations?: () => void;
 }
 
 const MAX_RADAR_RADIUS_KM = 3;
@@ -49,6 +52,7 @@ export function DriverCityRadarPanel({
   onDeclineRequest,
   onRefreshRequests,
   onBack,
+  onOpenAllPakistanLocations,
 }: DriverCityRadarPanelProps) {
   const [radiusKm, setRadiusKm] = useState<number>(MAX_RADAR_RADIUS_KM);
   const [counterDrafts, setCounterDrafts] = useState<Record<string, number>>({});
@@ -73,7 +77,7 @@ export function DriverCityRadarPanel({
 
   return (
     <div className="space-y-4">
-      {/* Header: Back left · Centered Android-style Offline/Online switch · Scan right */}
+      {/* Header: Back left · Title center · Scan right */}
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
         <div className="justify-self-start">
           <button
@@ -87,37 +91,14 @@ export function DriverCityRadarPanel({
           </button>
         </div>
 
-        {/* Android-style centered Online / Offline switch */}
-        <button
-          type="button"
-          role="switch"
-          aria-checked={isOnline}
-          onClick={onToggleOnline}
-          className={`inline-flex min-h-[42px] items-center gap-1 rounded-full border p-1 shadow-sm transition-colors cursor-pointer ${
-            isOnline
-              ? 'border-[#8BD61D] bg-[#A7F432] text-slate-900'
-              : 'border-slate-300 bg-white text-slate-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
-          }`}
-        >
-          <span
-            className={`inline-flex min-h-[32px] items-center rounded-full px-3 text-xs font-extrabold transition-colors whitespace-nowrap ${
-              !isOnline
-                ? 'bg-slate-900 text-white shadow-sm dark:bg-neutral-700'
-                : 'text-slate-700/70'
-            }`}
-          >
-            OFF
-          </span>
-          <span
-            className={`inline-flex min-h-[32px] items-center rounded-full px-3 text-xs font-extrabold transition-colors whitespace-nowrap ${
-              isOnline
-                ? 'bg-slate-900 text-[#A7F432] shadow-sm'
-                : 'text-slate-400 dark:text-neutral-500'
-            }`}
-          >
-            ON
-          </span>
-        </button>
+        <div className="text-center">
+          <div className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
+            Driver Radar
+          </div>
+          <div className="text-[10px] font-medium text-slate-500 dark:text-neutral-400">
+            Suba Punjab Service
+          </div>
+        </div>
 
         <div className="justify-self-end">
           <button
@@ -130,6 +111,82 @@ export function DriverCityRadarPanel({
             <span className="hidden sm:inline">Scan</span>
           </button>
         </div>
+      </div>
+
+      {/* Prominent ON / OFF Button directly ABOVE the Radar */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm space-y-2.5 dark:border-neutral-800 dark:bg-neutral-900">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900 dark:text-white">
+              <span
+                className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                  isOnline ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                }`}
+              />
+              {isOnline ? 'Radar is ON (Online)' : 'Radar is OFF (Offline)'}
+            </div>
+            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-neutral-400">
+              {isOnline
+                ? `Active in ${cityName} · Receiving live ride bids`
+                : 'ON karein taake sawariyan scan ho sakein'}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isOnline}
+            aria-label={isOnline ? 'Turn driver radar off' : 'Turn driver radar on'}
+            onClick={onToggleOnline}
+            className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border p-1 shadow-sm transition-colors cursor-pointer ${
+              isOnline
+                ? 'border-[#8BD61D] bg-[#A7F432] text-slate-900'
+                : 'border-slate-300 bg-slate-100 text-slate-700 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
+            }`}
+          >
+            <span
+              className={`inline-flex min-h-[34px] items-center gap-1 rounded-full px-3 text-xs font-extrabold transition-colors whitespace-nowrap ${
+                !isOnline
+                  ? 'bg-slate-900 text-white shadow-sm dark:bg-neutral-600'
+                  : 'text-slate-700/70'
+              }`}
+            >
+              OFF
+            </span>
+            <span
+              className={`inline-flex min-h-[34px] items-center gap-1 rounded-full px-3 text-xs font-extrabold transition-colors whitespace-nowrap ${
+                isOnline
+                  ? 'bg-slate-900 text-[#A7F432] shadow-sm'
+                  : 'text-slate-500 dark:text-neutral-400'
+              }`}
+            >
+              <Power className="h-3 w-3" strokeWidth={2.6} />
+              ON
+            </span>
+          </button>
+        </div>
+
+        {/* All-Pakistan Cities, Villages (Gaon) & Stops Picker */}
+        {onOpenAllPakistanLocations && (
+          <button
+            type="button"
+            onClick={onOpenAllPakistanLocations}
+            className="flex min-h-[42px] w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 text-left text-xs transition-colors hover:border-slate-900 hover:bg-white dark:border-neutral-700 dark:bg-neutral-800 dark:hover:border-[#A7F432] cursor-pointer"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <MapPin className="h-4 w-4 shrink-0 text-[#01411C] dark:text-[#A7F432]" />
+              <span className="min-w-0">
+                <span className="block truncate font-bold text-slate-900 dark:text-white">
+                  {cityName} · Punjab Search
+                </span>
+                <span className="block truncate text-[10px] text-slate-500 dark:text-neutral-400">
+                  Punjab ke Tamam Shahar, Gaon, Chaks &amp; Stops
+                </span>
+              </span>
+            </span>
+            <Search className="h-3.5 w-3.5 shrink-0 text-slate-500 dark:text-neutral-400" />
+          </button>
+        )}
       </div>
 
       {/* Live Radar Scope Card */}
@@ -175,22 +232,22 @@ export function DriverCityRadarPanel({
             {Math.round((Math.min(radiusKm, MAX_RADAR_RADIUS_KM) / 2) * 10) / 10} km
           </span>
 
-          {/* Interactive Center ON / OFF Power Button (Android style) */}
-          <button
-            type="button"
-            onClick={onToggleOnline}
-            aria-label={isOnline ? 'Turn driver radar off' : 'Turn driver radar on'}
-            className={`absolute left-1/2 top-1/2 z-10 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full border-2 shadow-xl transition-transform active:scale-95 cursor-pointer ${
-              isOnline
-                ? 'border-white bg-[#A7F432] text-slate-950 hover:bg-[#95E31F]'
-                : 'border-slate-500 bg-slate-800 text-white hover:border-[#A7F432] hover:text-[#A7F432]'
-            }`}
-          >
-            <Power className="h-5 w-5" strokeWidth={2.6} />
-            <span className="mt-0.5 text-[10px] font-extrabold leading-none tracking-wide">
-              {isOnline ? 'ON' : 'OFF'}
+          {/* Clean Center Driver Marker (ON/OFF button moved above the radar) */}
+          <div className="pointer-events-none absolute left-1/2 top-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center">
+            <span className="relative flex h-6 w-6 items-center justify-center">
+              {isOnline && (
+                <span className="absolute inset-0 animate-ping rounded-full bg-[#A7F432]/40" />
+              )}
+              <span
+                className={`relative h-3.5 w-3.5 rounded-full border-2 border-white shadow-md ${
+                  isOnline ? 'bg-[#A7F432]' : 'bg-slate-500'
+                }`}
+              />
             </span>
-          </button>
+            <span className="mt-0.5 rounded bg-slate-950/90 px-1.5 py-0.5 font-mono text-[8px] font-extrabold tracking-wide text-white">
+              YOU
+            </span>
+          </div>
 
           {/* Ride request blips */}
           {isOnline &&
@@ -263,7 +320,7 @@ export function DriverCityRadarPanel({
             {Math.min(radiusKm, MAX_RADAR_RADIUS_KM)} km ke andar koi City Ride nahi mili
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-neutral-400">
-            3 km ki had sirf City Ride ke liye hai — City to City rides pure Pakistan se bagair distance limit ke aa sakti hain.
+            3 km ki had sirf City Ride ke liye hai — City to City rides pure Suba Punjab se aa sakti hain.
           </p>
         </div>
       ) : (
@@ -324,7 +381,7 @@ export function DriverCityRadarPanel({
                     onClick={onBack}
                     className="mt-3 flex min-h-[40px] w-full items-center justify-center rounded-xl bg-[#ECFCCB] px-3 py-2 text-xs font-bold text-emerald-900 hover:bg-[#D9F99D] dark:bg-emerald-950/70 dark:text-emerald-200 cursor-pointer"
                   >
-                    Ride accepted! Open Auto Google Maps Navigation →
+                    Ride accepted! Open OpenStreetMap Navigation →
                   </button>
                 ) : isOpenCounter ? (
                   <div className="mt-3 flex items-center gap-2 rounded-xl bg-slate-50 p-2 dark:bg-neutral-800">

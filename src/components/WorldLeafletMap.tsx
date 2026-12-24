@@ -83,6 +83,15 @@ interface WorldLeafletMapProps {
   focusCamera: { center: { lat: number; lng: number }; zoom: number; key: string } | null;
   onLiveGpsFix?: (fix: LiveGpsFixPayload) => void;
   onLiveGpsError?: (code: GeoWatchErrorCode, message: string) => void;
+  compact?: boolean;
+  driverOffersCount?: number;
+  closestOfferEtaMin?: number | null;
+  onNearbyStatsChange?: (stats: {
+    count: number;
+    matchingCount: number;
+    minEtaMin: number | null;
+    minDistKm: number | null;
+  }) => void;
 }
 
 function escapeHtml(text: string): string {
@@ -132,6 +141,10 @@ export function WorldLeafletMap({
   focusCamera,
   onLiveGpsFix,
   onLiveGpsError,
+  compact = false,
+  driverOffersCount = 0,
+  closestOfferEtaMin = null,
+  onNearbyStatsChange,
 }: WorldLeafletMapProps) {
   const [mapType, setMapType] = useState<MapTypeChoice>('roadmap');
   const [currentZoom, setCurrentZoom] = useState<number>(DEFAULT_PAKISTAN_ZOOM);
@@ -150,7 +163,6 @@ export function WorldLeafletMap({
     message: string;
   } | null>(null);
   const [routePath, setRoutePath] = useState<Array<{ lat: number; lng: number }>>([]);
-  const [tick, setTick] = useState(0);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -163,6 +175,7 @@ export function WorldLeafletMap({
   const ambientGroupRef = useRef<L.LayerGroup | null>(null);
   const driverGroupRef = useRef<L.LayerGroup | null>(null);
   const userGroupRef = useRef<L.LayerGroup | null>(null);
+  const zoomControlRef = useRef<L.Control.Zoom | null>(null);
 
   const geoWatchIdRef = useRef<number | null>(null);
   const hasCenteredOnLiveFixRef = useRef<boolean>(false);
@@ -178,6 +191,9 @@ export function WorldLeafletMap({
   const onSelectPresetRef = useRef(onSelectPreset);
   const onLiveGpsFixRef = useRef(onLiveGpsFix);
   const onLiveGpsErrorRef = useRef(onLiveGpsError);
+  const compactRef = useRef(compact);
+  const onNearbyStatsChangeRef = useRef(onNearbyStatsChange);
+  const lastNearbyStatsKeyRef = useRef('');
 
   useEffect(() => {
     onMapClickRef.current = onMapClickLocation;
@@ -192,6 +208,8 @@ export function WorldLeafletMap({
     onSelectPresetRef.current = onSelectPreset;
     onLiveGpsFixRef.current = onLiveGpsFix;
     onLiveGpsErrorRef.current = onLiveGpsError;
+    compactRef.current = compact;
+    onNearbyStatsChangeRef.current = onNearbyStatsChange;
   });
 
   const effectiveLocation = useMemo<{ lat: number; lng: number } | null>(
@@ -274,7 +292,11 @@ export function WorldLeafletMap({
 
           if (!hasCenteredOnLiveFixRef.current) {
             hasCenteredOnLiveFixRef.current = true;
-            const targetZoom = fix.accuracyMeters < 200 ? 16 : 14;
+            const targetZoom = compactRef.current
+              ? 14
+              : fix.accuracyMeters < 200
+              ? 16
+              : 14;
             setCameraTrigger({
               center: { lat: fix.lat, lng: fix.lng },
               zoom: targetZoom,
@@ -344,13 +366,6 @@ export function WorldLeafletMap({
   }, [focusCamera]);
 
   useEffect(() => {
-    const id = window.setInterval(() => {
-      setTick((t) => (t + 1) % 3600);
-    }, 900);
-    return () => window.clearInterval(id);
-  }, []);
-
-  useEffect(() => {
     const el = mapContainerRef.current;
     if (!el || mapRef.current) return;
 
@@ -366,7 +381,11 @@ export function WorldLeafletMap({
       attributionControl: true,
     });
 
-    L.control.zoom({ position: 'bottomright' }).addTo(map);
+    const zoomCtrl = L.control.zoom({ position: 'bottomright' });
+    zoomControlRef.current = zoomCtrl;
+    if (!compact) {
+      zoomCtrl.addTo(map);
+    }
     map.attributionControl.setPrefix(false);
 
     const accPane = map.createPane('deviceAccuracyPane');
@@ -411,8 +430,20 @@ export function WorldLeafletMap({
       observer.disconnect();
       map.remove();
       mapRef.current = null;
+      zoomControlRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const zoomCtrl = zoomControlRef.current;
+    if (!map || !zoomCtrl) return;
+    if (compact) {
+      map.removeControl(zoomCtrl);
+    } else {
+      zoomCtrl.addTo(map);
+    }
+  }, [compact]);
 
   useEffect(() => {
     const group = tileGroupRef.current;
@@ -643,21 +674,27 @@ export function WorldLeafletMap({
     const dotBg = isGps ? '#2563EB' : '#059669';
 
     const html = hasHeading
-      ? `<div style="position:relative;display:flex;height:40px;width:40px;align-items:center;justify-content:center;">
-           <span class="device-nukta-ring" style="position:absolute;inset:2px;border-radius:9999px;background:${pulseColor};"></span>
-           <span style="position:absolute;inset:5px;border-radius:9999px;background:rgba(59,130,246,0.22);border:2px solid rgba(59,130,246,0.5);"></span>
-           <div style="position:relative;display:flex;height:24px;width:24px;align-items:center;justify-content:center;border-radius:9999px;border:2.5px solid #fff;background:#2563EB;color:#fff;box-shadow:0 2px 8px rgba(0,0,0,0.38);transform:rotate(${Math.round(
-             effectiveLocationInfo!.heading!
-           )}deg);">${NAV_ARROW_SVG}</div>
+      ? `<div style="position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;">
+           <span style="position:absolute;top:-18px;white-space:nowrap;border-radius:9999px;background:#0F172A;padding:1px 6px;font-size:9px;font-weight:800;color:#A7F432;box-shadow:0 2px 5px rgba(0,0,0,0.28);letter-spacing:0.01em;">You are here</span>
+           <div style="position:relative;display:flex;height:40px;width:40px;align-items:center;justify-content:center;">
+             <span class="device-nukta-ring" style="position:absolute;inset:2px;border-radius:9999px;background:${pulseColor};"></span>
+             <span style="position:absolute;inset:5px;border-radius:9999px;background:rgba(59,130,246,0.22);border:2px solid rgba(59,130,246,0.5);"></span>
+             <div style="position:relative;display:flex;height:24px;width:24px;align-items:center;justify-content:center;border-radius:9999px;border:2.5px solid #fff;background:#2563EB;color:#fff;box-shadow:0 2px 8px rgba(0,0,0,0.38);transform:rotate(${Math.round(
+               effectiveLocationInfo!.heading!
+             )}deg);">${NAV_ARROW_SVG}</div>
+           </div>
          </div>`
-      : `<div style="position:relative;display:flex;height:36px;width:36px;align-items:center;justify-content:center;">
-           <span class="device-nukta-ring" style="position:absolute;inset:2px;border-radius:9999px;background:${pulseColor};"></span>
-           <span style="position:absolute;inset:6px;border-radius:9999px;background:${
-             isGps ? 'rgba(59,130,246,0.24)' : 'rgba(16,185,129,0.24)'
-           };border:2px solid ${
-          isGps ? 'rgba(37,99,235,0.45)' : 'rgba(5,150,105,0.45)'
-        };"></span>
-           <span style="position:relative;height:15px;width:15px;border-radius:9999px;border:2.5px solid #fff;background:${dotBg};box-shadow:0 2px 6px rgba(0,0,0,0.4);"></span>
+      : `<div style="position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;">
+           <span style="position:absolute;top:-18px;white-space:nowrap;border-radius:9999px;background:#0F172A;padding:1px 6px;font-size:9px;font-weight:800;color:#A7F432;box-shadow:0 2px 5px rgba(0,0,0,0.28);letter-spacing:0.01em;">You are here</span>
+           <div style="position:relative;display:flex;height:36px;width:36px;align-items:center;justify-content:center;">
+             <span class="device-nukta-ring" style="position:absolute;inset:2px;border-radius:9999px;background:${pulseColor};"></span>
+             <span style="position:absolute;inset:6px;border-radius:9999px;background:${
+               isGps ? 'rgba(59,130,246,0.24)' : 'rgba(16,185,129,0.24)'
+             };border:2px solid ${
+            isGps ? 'rgba(37,99,235,0.45)' : 'rgba(5,150,105,0.45)'
+          };"></span>
+             <span style="position:relative;height:15px;width:15px;border-radius:9999px;border:2.5px solid #fff;background:${dotBg};box-shadow:0 2px 6px rgba(0,0,0,0.4);"></span>
+           </div>
          </div>`;
 
     const placeLabel = effectiveLocationInfo
@@ -811,24 +848,24 @@ export function WorldLeafletMap({
     }
   }, [activeRide, hasOrigin, hasDest, pickup.name, drop.name, routeOrigin, routeDest]);
 
-  const ambientVehicles = useMemo(() => {
-    const base = hasOrigin ? routeOrigin : effectiveLocation;
-    if (!base) return [];
-    const offsets = [
-      { id: 'av1', dLat: 0.012, dLng: 0.015, kind: 'car' as const },
-      { id: 'av2', dLat: -0.01, dLng: 0.017, kind: 'bike' as const },
-      { id: 'av3', dLat: 0.016, dLng: -0.013, kind: 'car' as const },
-      { id: 'av4', dLat: -0.013, dLng: -0.015, kind: 'truck' as const },
-    ];
-    return offsets.map((o, idx) => ({
-      id: o.id,
-      kind: o.kind,
-      position: {
-        lat: base.lat + o.dLat + Math.sin(tick * 0.2 + idx) * 0.002,
-        lng: base.lng + o.dLng + Math.cos(tick * 0.2 + idx) * 0.002,
-      },
-    }));
-  }, [hasOrigin, routeOrigin.lat, routeOrigin.lng, effectiveLocation?.lat, effectiveLocation?.lng, tick]);
+  const nearbyBase = hasOrigin ? routeOrigin : effectiveLocation;
+
+  useEffect(() => {
+    const key = 'demo-off-0';
+    if (key === lastNearbyStatsKeyRef.current) return;
+    lastNearbyStatsKeyRef.current = key;
+    onNearbyStatsChangeRef.current?.({
+      count: 0,
+      matchingCount: 0,
+      minEtaMin: null,
+      minDistKm: null,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isBidding || !nearbyBase || !mapRef.current || activeRide) return;
+    mapRef.current.setView([nearbyBase.lat, nearbyBase.lng], 14, { animate: true });
+  }, [isBidding, nearbyBase?.lat, nearbyBase?.lng, activeRide]);
 
   useEffect(() => {
     const group = ambientGroupRef.current;
@@ -836,25 +873,19 @@ export function WorldLeafletMap({
     group.clearLayers();
     if (activeRide) return;
 
-    ambientVehicles.forEach((v) => {
-      const iconSvg =
-        v.kind === 'bike'
-          ? VEHICLE_SVG_BIKE
-          : v.kind === 'truck'
-          ? VEHICLE_SVG_TRUCK
-          : VEHICLE_SVG_CAR;
-      const html = `<div style="display:flex;height:24px;width:24px;align-items:center;justify-content:center;border-radius:9999px;border:1px solid #CBD5E1;background:#fff;color:#334155;box-shadow:0 1px 4px rgba(0,0,0,0.16);">${iconSvg}</div>`;
-      L.marker([v.position.lat, v.position.lng], {
+    if (isBidding && nearbyBase) {
+      L.circle([nearbyBase.lat, nearbyBase.lng], {
+        radius: 950,
+        color: '#0F172A',
+        weight: 1.5,
+        dashArray: '6 5',
+        opacity: 0.55,
+        fillColor: '#A7F432',
+        fillOpacity: 0.14,
         interactive: false,
-        icon: L.divIcon({
-          className: '',
-          html,
-          iconSize: [24, 24],
-          iconAnchor: [12, 12],
-        }),
       }).addTo(group);
-    });
-  }, [activeRide, ambientVehicles]);
+    }
+  }, [activeRide, isBidding, nearbyBase?.lat, nearbyBase?.lng]);
 
   const activeDriverPos = useMemo(() => {
     if (!activeRide) return null;
@@ -912,257 +943,380 @@ export function WorldLeafletMap({
     }).addTo(group);
   }, [activeRide, activeDriverPos, selectedVehicle]);
 
+  const handleLocateButtonClick = () => {
+    if (effectiveLocation && mapRef.current) {
+      const targetZoom = compact
+        ? 14
+        : effectiveLocationInfo?.source === 'gps' &&
+          effectiveLocationInfo.accuracyMeters != null &&
+          effectiveLocationInfo.accuracyMeters < 250
+        ? 16
+        : 15;
+      mapRef.current.setView(
+        [effectiveLocation.lat, effectiveLocation.lng],
+        targetZoom,
+        { animate: true }
+      );
+      if (!liveTracking) {
+        onStartLiveGps();
+        startMapGpsWatch(true);
+      } else if (!followDevice) {
+        onToggleFollowDevice();
+      }
+    } else {
+      onStartLiveGps();
+      startMapGpsWatch(true);
+    }
+  };
+
   return (
     <div className="relative isolate z-0 h-full w-full overflow-hidden bg-[#E5EBF0]">
-      {/* Top Floating Controls: Live GPS Bar */}
-      <div className="pointer-events-none absolute inset-x-3 top-3 z-[1000] flex flex-col gap-2 lg:inset-x-4 lg:top-4">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white/95 px-2.5 py-1.5 text-[11px] shadow-sm backdrop-blur-md">
-            {!isOnline || locationStatus === 'offline' ? (
-              <WifiOff className="h-3.5 w-3.5 shrink-0 text-red-600" />
-            ) : locationStatus === 'checking' ? (
-              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-600" />
-            ) : locationStatus === 'gps_live' ? (
-              <LocateFixed className="h-3.5 w-3.5 shrink-0 text-blue-600" />
-            ) : locationStatus === 'ip_online' ? (
-              <Wifi className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-            ) : (
-              <MapPin className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-            )}
-
-            <span className="max-w-[230px] truncate font-semibold text-slate-800 sm:max-w-[340px]">
-              {locationStatusMessage}
-            </span>
-
-            <div className="flex items-center gap-1">
-              {liveTracking ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    stopMapGpsWatch();
-                    onStopLiveGps();
-                  }}
-                  className="rounded-md border border-blue-600 bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white transition-colors hover:bg-blue-700 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  Stop GPS
-                </button>
+      {compact ? (
+        <>
+          {/* Compact Customer Map Overlay: Live GPS indicator + Locate button + Nearby vehicles & ETA bar */}
+          <div className="pointer-events-none absolute top-2 left-2 right-2 z-[1000] flex items-center justify-between gap-2">
+            <div className="pointer-events-auto flex min-w-0 max-w-full items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white/95 px-2 py-1 text-[10px] font-bold text-slate-800 shadow-sm backdrop-blur-sm">
+              {!isOnline || locationStatus === 'offline' ? (
+                <WifiOff className="h-3 w-3 shrink-0 text-red-600" />
+              ) : locationStatus === 'checking' ? (
+                <Loader2 className="h-3 w-3 shrink-0 animate-spin text-blue-600" />
+              ) : locationStatus === 'gps_live' ? (
+                <span className="h-2 w-2 shrink-0 rounded-full bg-blue-600 ring-2 ring-blue-200" />
               ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onStartLiveGps();
-                    startMapGpsWatch(true);
-                  }}
-                  disabled={locatingDevice}
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-900 bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-[#A7F432] transition-colors hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Compass className="h-2.5 w-2.5" />
-                  Track Live GPS
-                </button>
+                <MapPin className="h-3 w-3 shrink-0 text-amber-600" />
               )}
-
-              {liveTracking && (
-                <button
-                  type="button"
-                  onClick={onToggleFollowDevice}
-                  className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    followDevice
-                      ? 'border-slate-900 bg-[#A7F432] text-slate-900'
-                      : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
-                  }`}
-                >
-                  {followDevice ? 'Following' : 'Follow'}
-                </button>
-              )}
-
-              {effectiveLocation && onSyncPickupToDevice && (
-                <button
-                  type="button"
-                  onClick={onSyncPickupToDevice}
-                  className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-800 transition-colors hover:bg-slate-900 hover:text-[#A7F432] whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  Pickup Here
-                </button>
-              )}
-
-              {gpsTrail.length >= 2 && (
-                <button
-                  type="button"
-                  onClick={onClearGpsTrail}
-                  title="Clear GPS path trail"
-                  aria-label="Clear GPS path trail"
-                  className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 transition-colors hover:bg-red-50 hover:text-red-700 hover:border-red-200 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Trash2 className="h-2.5 w-2.5" />
-                </button>
-              )}
-
-              {(locationStatus === 'blocked' ||
-                locationStatus === 'error' ||
-                locationStatus === 'offline' ||
-                geoErrorState !== null) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onLocateMe();
-                    startMapGpsWatch(true);
-                  }}
-                  disabled={locatingDevice}
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-800 transition-colors hover:bg-slate-100 disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <RefreshCw className="h-2.5 w-2.5" />
-                  Retry
-                </button>
-              )}
+              <span className="truncate">
+                {geoErrorState
+                  ? 'GPS Off · Tap Locate'
+                  : locationStatus === 'gps_live'
+                  ? effectiveLocationInfo?.city
+                    ? `Live · ${effectiveLocationInfo.city}`
+                    : 'Live GPS'
+                  : effectiveLocationInfo
+                  ? formatDevicePlaceLabel(effectiveLocationInfo)
+                  : 'Your Location'}
+              </span>
             </div>
-          </div>
-        </div>
 
-        {/* Clean inline Geolocation Permission / Error Notice */}
-        {geoErrorState && (
-          <div
-            role="alert"
-            className="pointer-events-auto flex max-w-md items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50/95 px-3 py-1.5 text-[11px] font-medium text-amber-950 shadow-sm backdrop-blur-md"
-          >
-            <div className="flex items-center gap-1.5 min-w-0">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-              <span className="truncate">{geoErrorState.message}</span>
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
-              {geoErrorState.code !== 'unsupported' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onStartLiveGps();
-                    startMapGpsWatch(true);
-                  }}
-                  className="rounded-md bg-amber-900 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-amber-950 cursor-pointer"
-                >
-                  Retry GPS
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setGeoErrorState(null)}
-                aria-label="Dismiss location notice"
-                className="rounded p-0.5 text-amber-800 hover:bg-amber-200/70 cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Bottom-Left Route Summary + OpenStreetMap Layer Switcher */}
-      <div className="pointer-events-none absolute bottom-5 left-3 z-[1000] flex flex-wrap items-end gap-2 lg:bottom-6 lg:left-4">
-        <div className="pointer-events-auto flex items-center gap-1 rounded-xl border border-slate-200 bg-white/95 p-1 shadow-sm backdrop-blur-md">
-          {(
-            [
-              { id: 'roadmap', label: 'Map' },
-              { id: 'hybrid', label: 'Satellite' },
-              { id: 'terrain', label: 'Terrain' },
-            ] as const
-          ).map((t) => (
             <button
-              key={t.id}
               type="button"
-              onClick={() => setMapType(t.id)}
-              className={`min-h-[32px] rounded-lg px-2.5 text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                mapType === t.id
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:bg-slate-100'
+              onClick={handleLocateButtonClick}
+              title="Center map on my device live location"
+              aria-label="Center map on my device live location"
+              className={`pointer-events-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border shadow-sm transition-colors cursor-pointer ${
+                liveTracking && followDevice
+                  ? 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700'
+                  : 'border-slate-200 bg-white/95 text-slate-800 hover:bg-slate-900 hover:text-[#A7F432]'
               }`}
             >
-              {t.label}
+              {locatingDevice ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <LocateFixed className="h-3.5 w-3.5" strokeWidth={2.4} />
+              )}
             </button>
-          ))}
-        </div>
-
-        <div className="hidden items-center gap-2.5 rounded-xl border border-slate-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur-md sm:flex">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#01411C] text-[#A7F432]">
-            <Navigation className="h-3.5 w-3.5" />
           </div>
-          <div className="text-xs leading-tight">
-            {activeRide || (hasOrigin && hasDest) ? (
-              <>
-                <div className="max-w-[260px] truncate font-semibold text-slate-900">
-                  {activeRide ? activeRide.pickup.name : pickup.name} →{' '}
-                  {activeRide ? activeRide.drop.name : drop.name}
+
+          <div className="pointer-events-none absolute right-2 bottom-2 left-2 z-[1000] flex items-center justify-between gap-2">
+            <div className="pointer-events-auto flex min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-slate-900/90 px-2.5 py-1.5 text-[10px] font-semibold text-white shadow-md backdrop-blur-md">
+              {activeRide ? (
+                <>
+                  <span className="truncate font-bold text-[#A7F432]">
+                    {activeRide.step === 'arrived'
+                      ? 'Driver arrived at pickup'
+                      : activeRide.step === 'en_route'
+                      ? 'Driver on the way'
+                      : activeRide.step === 'in_progress'
+                      ? 'Trip in progress'
+                      : 'Ride completed'}
+                  </span>
+                  <span className="shrink-0 font-mono text-[10px] text-slate-200">
+                    {activeRide.distanceKm} km · ~{activeRide.durationMin} min
+                  </span>
+                </>
+              ) : isBidding ? (
+                driverOffersCount > 0 ? (
+                  <>
+                    <span className="flex min-w-0 items-center gap-1.5 truncate font-bold text-[#A7F432]">
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-[#A7F432]" />
+                      {driverOffersCount} {driverOffersCount === 1 ? 'driver' : 'drivers'} offered
+                    </span>
+                    <span className="shrink-0 font-mono text-[10px] text-white">
+                      {closestOfferEtaMin != null ? `ETA ~${closestOfferEtaMin} min` : 'Live bids'}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="flex min-w-0 items-center gap-1.5 truncate">
+                      <span className="h-2 w-2 shrink-0 animate-ping rounded-full bg-[#A7F432]" />
+                      <span className="truncate font-bold text-[#A7F432]">
+                        Searching for online drivers…
+                      </span>
+                    </span>
+                    <span className="shrink-0 font-mono text-[10px] text-white">
+                      Waiting for bids
+                    </span>
+                  </>
+                )
+              ) : hasOrigin && hasDest ? (
+                <>
+                  <span className="truncate font-bold text-white">
+                    {pickup.name} → {drop.name}
+                  </span>
+                  <span className="shrink-0 font-mono text-[10px] font-bold text-[#A7F432]">
+                    {distanceKm} km · ~{durationMin} min
+                  </span>
+                </>
+              ) : effectiveLocation ? (
+                <>
+                  <span className="flex min-w-0 items-center gap-1.5 truncate">
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-blue-400" />
+                    <span className="truncate font-bold text-white">
+                      You are here
+                    </span>
+                  </span>
+                  <span className="shrink-0 font-mono text-[10px] text-slate-200">
+                    {effectiveLocationInfo?.city || 'Ready to book'}
+                  </span>
+                </>
+              ) : (
+                <span className="truncate text-slate-200">
+                  Enable GPS or set pickup location
+                </span>
+              )}
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          {/* Top Floating Controls: Live GPS Bar */}
+          <div className="pointer-events-none absolute inset-x-3 top-3 z-[1000] flex flex-col gap-2 lg:inset-x-4 lg:top-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white/95 px-2.5 py-1.5 text-[11px] shadow-sm backdrop-blur-md">
+                {!isOnline || locationStatus === 'offline' ? (
+                  <WifiOff className="h-3.5 w-3.5 shrink-0 text-red-600" />
+                ) : locationStatus === 'checking' ? (
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-600" />
+                ) : locationStatus === 'gps_live' ? (
+                  <LocateFixed className="h-3.5 w-3.5 shrink-0 text-blue-600" />
+                ) : locationStatus === 'ip_online' ? (
+                  <Wifi className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                ) : (
+                  <MapPin className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                )}
+
+                <span className="max-w-[230px] truncate font-semibold text-slate-800 sm:max-w-[340px]">
+                  {locationStatusMessage}
+                </span>
+
+                <div className="flex items-center gap-1">
+                  {liveTracking ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopMapGpsWatch();
+                        onStopLiveGps();
+                      }}
+                      className="rounded-md border border-blue-600 bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white transition-colors hover:bg-blue-700 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Stop GPS
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onStartLiveGps();
+                        startMapGpsWatch(true);
+                      }}
+                      disabled={locatingDevice}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-900 bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-[#A7F432] transition-colors hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Compass className="h-2.5 w-2.5" />
+                      Track Live GPS
+                    </button>
+                  )}
+
+                  {liveTracking && (
+                    <button
+                      type="button"
+                      onClick={onToggleFollowDevice}
+                      className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        followDevice
+                          ? 'border-slate-900 bg-[#A7F432] text-slate-900'
+                          : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {followDevice ? 'Following' : 'Follow'}
+                    </button>
+                  )}
+
+                  {effectiveLocation && onSyncPickupToDevice && (
+                    <button
+                      type="button"
+                      onClick={onSyncPickupToDevice}
+                      className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-800 transition-colors hover:bg-slate-900 hover:text-[#A7F432] whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Pickup Here
+                    </button>
+                  )}
+
+                  {gpsTrail.length >= 2 && (
+                    <button
+                      type="button"
+                      onClick={onClearGpsTrail}
+                      title="Clear GPS path trail"
+                      aria-label="Clear GPS path trail"
+                      className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 transition-colors hover:bg-red-50 hover:text-red-700 hover:border-red-200 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Trash2 className="h-2.5 w-2.5" />
+                    </button>
+                  )}
+
+                  {(locationStatus === 'blocked' ||
+                    locationStatus === 'error' ||
+                    locationStatus === 'offline' ||
+                    geoErrorState !== null) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onLocateMe();
+                        startMapGpsWatch(true);
+                      }}
+                      disabled={locatingDevice}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-800 transition-colors hover:bg-slate-100 disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <RefreshCw className="h-2.5 w-2.5" />
+                      Retry
+                    </button>
+                  )}
                 </div>
-                <div className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
-                  {activeRide ? activeRide.distanceKm : distanceKm} km ·{' '}
-                  {activeRide ? activeRide.durationMin : durationMin} min est.
-                  {isBidding ? ' · Searching drivers' : ''}
+              </div>
+            </div>
+
+            {/* Clean inline Geolocation Permission / Error Notice */}
+            {geoErrorState && (
+              <div
+                role="alert"
+                className="pointer-events-auto flex max-w-md items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50/95 px-3 py-1.5 text-[11px] font-medium text-amber-950 shadow-sm backdrop-blur-md"
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                  <span className="truncate">{geoErrorState.message}</span>
                 </div>
-              </>
-            ) : (
-              <>
-                <div className="max-w-[260px] truncate font-semibold text-slate-900">
-                  {hasOrigin
-                    ? `Pickup: ${pickup.name}`
-                    : hasDest
-                    ? `Drop: ${drop.name}`
-                    : effectiveLocationInfo
-                    ? formatDevicePlaceLabel(effectiveLocationInfo)
-                    : 'Live Device Location'}
+                <div className="flex items-center gap-1 shrink-0">
+                  {geoErrorState.code !== 'unsupported' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onStartLiveGps();
+                        startMapGpsWatch(true);
+                      }}
+                      className="rounded-md bg-amber-900 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-amber-950 cursor-pointer"
+                    >
+                      Retry GPS
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setGeoErrorState(null)}
+                    aria-label="Dismiss location notice"
+                    className="rounded p-0.5 text-amber-800 hover:bg-amber-200/70 cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
                 </div>
-                <div className="mt-0.5 text-[11px] text-slate-500">
-                  {hasOrigin && !hasDest
-                    ? 'Select drop-off destination'
-                    : !hasOrigin && hasDest
-                    ? 'Select pickup location'
-                    : 'Tap map or search pickup & drop-off'}
-                </div>
-              </>
+              </div>
             )}
           </div>
-        </div>
-      </div>
 
-      {/* Bottom-Right Floating My Device Location Button (above Leaflet zoom controls) */}
-      <div className="pointer-events-none absolute right-[10px] bottom-[84px] z-[1000]">
-        <button
-          type="button"
-          onClick={() => {
-            if (effectiveLocation && mapRef.current) {
-              const targetZoom =
-                effectiveLocationInfo?.source === 'gps' &&
-                effectiveLocationInfo.accuracyMeters != null &&
-                effectiveLocationInfo.accuracyMeters < 250
-                  ? 16
-                  : 15;
-              mapRef.current.setView(
-                [effectiveLocation.lat, effectiveLocation.lng],
-                targetZoom,
-                { animate: true }
-              );
-              if (!liveTracking) {
-                onStartLiveGps();
-                startMapGpsWatch(true);
-              } else if (!followDevice) {
-                onToggleFollowDevice();
-              }
-            } else {
-              onStartLiveGps();
-              startMapGpsWatch(true);
-            }
-          }}
-          title="Center map on my device live location"
-          aria-label="Center map on my device live location"
-          className={`pointer-events-auto flex h-9 w-9 items-center justify-center rounded-xl border shadow-md transition-colors cursor-pointer ${
-            liveTracking && followDevice
-              ? 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700'
-              : 'border-slate-200 bg-white/95 text-slate-800 hover:bg-slate-900 hover:text-[#A7F432]'
-          }`}
-        >
-          {locatingDevice ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <LocateFixed className="h-4 w-4" strokeWidth={2.4} />
-          )}
-        </button>
-      </div>
+          {/* Bottom-Left Route Summary + OpenStreetMap Layer Switcher */}
+          <div className="pointer-events-none absolute bottom-5 left-3 z-[1000] flex flex-wrap items-end gap-2 lg:bottom-6 lg:left-4">
+            <div className="pointer-events-auto flex items-center gap-1 rounded-xl border border-slate-200 bg-white/95 p-1 shadow-sm backdrop-blur-md">
+              {(
+                [
+                  { id: 'roadmap', label: 'Map' },
+                  { id: 'hybrid', label: 'Satellite' },
+                  { id: 'terrain', label: 'Terrain' },
+                ] as const
+              ).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setMapType(t.id)}
+                  className={`min-h-[32px] rounded-lg px-2.5 text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    mapType === t.id
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="hidden items-center gap-2.5 rounded-xl border border-slate-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur-md sm:flex">
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#01411C] text-[#A7F432]">
+                <Navigation className="h-3.5 w-3.5" />
+              </div>
+              <div className="text-xs leading-tight">
+                {activeRide || (hasOrigin && hasDest) ? (
+                  <>
+                    <div className="max-w-[260px] truncate font-semibold text-slate-900">
+                      {activeRide ? activeRide.pickup.name : pickup.name} →{' '}
+                      {activeRide ? activeRide.drop.name : drop.name}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
+                      {activeRide ? activeRide.distanceKm : distanceKm} km ·{' '}
+                      {activeRide ? activeRide.durationMin : durationMin} min est.
+                      {isBidding ? ' · Searching drivers' : ''}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="max-w-[260px] truncate font-semibold text-slate-900">
+                      {hasOrigin
+                        ? `Pickup: ${pickup.name}`
+                        : hasDest
+                        ? `Drop: ${drop.name}`
+                        : effectiveLocationInfo
+                        ? formatDevicePlaceLabel(effectiveLocationInfo)
+                        : 'Live Device Location'}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-500">
+                      {hasOrigin && !hasDest
+                        ? 'Select drop-off destination'
+                        : !hasOrigin && hasDest
+                        ? 'Select pickup location'
+                        : 'Tap map or search pickup & drop-off'}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Bottom-Right Floating My Device Location Button (above Leaflet zoom controls) */}
+          <div className="pointer-events-none absolute right-[10px] bottom-[84px] z-[1000]">
+            <button
+              type="button"
+              onClick={handleLocateButtonClick}
+              title="Center map on my device live location"
+              aria-label="Center map on my device live location"
+              className={`pointer-events-auto flex h-9 w-9 items-center justify-center rounded-xl border shadow-md transition-colors cursor-pointer ${
+                liveTracking && followDevice
+                  ? 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700'
+                  : 'border-slate-200 bg-white/95 text-slate-800 hover:bg-slate-900 hover:text-[#A7F432]'
+              }`}
+            >
+              {locatingDevice ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <LocateFixed className="h-4 w-4" strokeWidth={2.4} />
+              )}
+            </button>
+          </div>
+        </>
+      )}
 
       {/* Real Interactive OpenStreetMap via Leaflet */}
       <div ref={mapContainerRef} className="h-full w-full" />

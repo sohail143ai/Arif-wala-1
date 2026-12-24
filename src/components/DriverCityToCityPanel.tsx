@@ -3,43 +3,57 @@ import {
   ArrowLeft,
   Check,
   Compass,
+  Loader2,
+  MapPin,
   Search,
   Star,
   Users,
 } from 'lucide-react';
 import { DriverRequestItem, PaymentMethod } from '../types/ride';
 import { formatINR } from '../utils/fare';
+import { useAutocompleteSuggestions } from '../hooks/useAutocompleteSuggestions';
 import { formatDriverPaymentLabel } from './DriverPaymentsPanel';
 
 const INTERCITY_HUB_CITIES = [
   'Lahore',
-  'Karachi',
-  'Islamabad',
   'Rawalpindi',
   'Multan',
   'Faisalabad',
-  'Peshawar',
-  'Quetta',
-  'Hyderabad',
-  'Sukkur',
-  'Sialkot',
   'Gujranwala',
+  'Sialkot',
   'Bahawalpur',
   'Rahim Yar Khan',
   'Sargodha',
-  'Abbottabad',
-  'Murree',
-  'Swat',
-  'Gilgit',
-  'Skardu',
-  'Gwadar',
-  'Muzaffarabad',
   'Arifwala',
   'Pakpattan',
   'Sahiwal',
   'Burewala',
   'Okara',
   'Kasur',
+  'Vehari',
+  'Sheikhupura',
+  'Gujrat',
+  'Jhelum',
+  'Chakwal',
+  'Attock',
+  'Jhang',
+  'Dera Ghazi Khan',
+  'Khanewal',
+  'Mian Channu',
+  'Toba Tek Singh',
+  'Chishtian',
+  'Bahawalnagar',
+  'Murree',
+  'Sadiqabad',
+  'Mianwali',
+  'Layyah',
+  'Lodhran',
+  'Muzaffargarh',
+  'Chiniot',
+  'Hafizabad',
+  'Narowal',
+  'Mandi Bahauddin',
+  'Nankana Sahib',
 ];
 
 interface IntercityDriverLead {
@@ -88,10 +102,16 @@ export function DriverCityToCityPanel({
   const [packageActive, setPackageActive] = useState(false);
   const [ridesRemaining, setRidesRemaining] = useState(10);
 
+  const {
+    suggestions: pkPlaceSuggestions,
+    isLoading: isSearchingPkPlaces,
+    resetSession: resetPkPlaceSuggestions,
+  } = useAutocompleteSuggestions(customCityInput, customCityInput.trim().length >= 2);
+
   const handleBuyPackage = () => {
     setPackageActive(true);
     setRidesRemaining(10);
-    onNotify('All-Pakistan City to City 10-Ride Package (Rs. 800, 24 Hours) activated!');
+    onNotify('Punjab City to City 10-Ride Package (Rs. 800, 24 Hours) activated!');
   };
 
   const toggleCity = (cityName: string) => {
@@ -105,7 +125,7 @@ export function DriverCityToCityPanel({
       return;
     }
     if (selectedCities.length >= 5) {
-      onNotify('Pinned hubs limit 5 hai — "Pure Pakistan" mode se sab shahar dekh sakte hain');
+      onNotify('Pinned hubs limit 5 hai — "Punjab ON" mode se sab shahar dekh sakte hain');
       return;
     }
     onUpdateSelectedCities([...selectedCities, cityName]);
@@ -250,19 +270,19 @@ export function DriverCityToCityPanel({
         )}
       </div>
 
-      {/* All-Pakistan City Selector Card */}
+      {/* Punjab City Selector Card */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100">
         <div className="flex items-start justify-between gap-2">
           <div>
             <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#01411C] dark:text-[#A7F432]">
               <Compass className="h-3.5 w-3.5" />
-              All-Pakistan Sawari Finder
+              Suba Punjab Sawari Finder
             </div>
             <h3 className="mt-0.5 font-display text-base font-extrabold text-slate-900 dark:text-white">
-              Pure Pakistan mein sawari uthayein
+              Pure Suba Punjab mein sawari uthayein
             </h3>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-neutral-400">
-              Punjab, Sindh, KPK, Balochistan, Islamabad &amp; GB — kahin bhi route add karein.
+              Filhaal yeh service sirf Suba Punjab ke shahron, gaon aur stops ke liye hai.
             </p>
           </div>
           <button
@@ -274,32 +294,77 @@ export function DriverCityToCityPanel({
                 : 'border border-slate-200 bg-slate-50 text-slate-700 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200'
             }`}
           >
-            {showAllPakistan ? 'All PK ON' : 'My Cities'}
+            {showAllPakistan ? 'Punjab ON' : 'My Cities'}
           </button>
         </div>
 
-        {/* Custom Pakistan city input */}
-        <div className="flex items-center gap-1.5">
-          <input
-            type="text"
-            value={customCityInput}
-            onChange={(e) => setCustomCityInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
+        {/* Custom Pakistan city, village (gaon) & stop live search */}
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5">
+            <div className="relative flex-1">
+              <input
+                type="text"
+                value={customCityInput}
+                onChange={(e) => setCustomCityInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddCustomCity();
+                  }
+                }}
+                placeholder="Koi bhi Pakistani shahar, gaon, chak ya stop/adda likhein…"
+                className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 pl-3 pr-8 text-xs text-slate-900 outline-none focus:border-slate-900 focus:bg-white dark:border-neutral-700 dark:bg-neutral-800 dark:text-white dark:placeholder:text-neutral-500 dark:focus:border-[#A7F432] dark:focus:bg-neutral-800"
+              />
+              {isSearchingPkPlaces && (
+                <Loader2 className="pointer-events-none absolute right-2.5 top-2.5 h-4 w-4 animate-spin text-slate-400" />
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
                 handleAddCustomCity();
-              }
-            }}
-            placeholder="Koi bhi Pakistani shahar add karein (e.g. Vehari, Turbat, Hunza)…"
-            className="h-9 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 outline-none focus:border-slate-900 focus:bg-white dark:border-neutral-700 dark:bg-neutral-800 dark:text-white dark:placeholder:text-neutral-500 dark:focus:border-[#A7F432] dark:focus:bg-neutral-800"
-          />
-          <button
-            type="button"
-            onClick={handleAddCustomCity}
-            className="h-9 rounded-xl bg-slate-900 px-3 text-xs font-bold text-[#A7F432] hover:bg-slate-800 dark:bg-[#A7F432] dark:text-slate-950 dark:hover:bg-[#95E31F] cursor-pointer"
-          >
-            Add
-          </button>
+                resetPkPlaceSuggestions();
+              }}
+              className="h-9 rounded-xl bg-slate-900 px-3 text-xs font-bold text-[#A7F432] hover:bg-slate-800 dark:bg-[#A7F432] dark:text-slate-950 dark:hover:bg-[#95E31F] cursor-pointer"
+            >
+              Add
+            </button>
+          </div>
+          {customCityInput.trim().length >= 2 && pkPlaceSuggestions.length > 0 && (
+            <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-neutral-700 dark:bg-neutral-900">
+              {pkPlaceSuggestions.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => {
+                    const label = s.name.trim();
+                    if (!selectedCities.includes(label)) {
+                      if (selectedCities.length >= 5) {
+                        onUpdateSelectedCities([...selectedCities.slice(1), label]);
+                      } else {
+                        onUpdateSelectedCities([...selectedCities, label]);
+                      }
+                    }
+                    setShowAllPakistan(false);
+                    setCustomCityInput('');
+                    resetPkPlaceSuggestions();
+                    onNotify(`${label} added to your Pakistan routes`);
+                  }}
+                  className="flex w-full items-start gap-2 border-b border-slate-100 px-3 py-2 text-left last:border-b-0 hover:bg-slate-50 dark:border-neutral-800 dark:hover:bg-neutral-800 cursor-pointer"
+                >
+                  <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#01411C] dark:text-[#A7F432]" />
+                  <span className="min-w-0">
+                    <span className="block truncate text-xs font-bold text-slate-900 dark:text-white">
+                      {s.name}
+                    </span>
+                    <span className="block truncate text-[10px] text-slate-500 dark:text-neutral-400">
+                      {s.area}
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* City Selection Grid */}
@@ -357,7 +422,7 @@ export function DriverCityToCityPanel({
           Available Sawariyan ({filteredLeads.length})
         </h4>
         <span className="truncate max-w-[180px] text-[11px] font-medium text-slate-500 dark:text-neutral-400">
-          {showAllPakistan ? 'All Pakistan Routes' : selectedCities.join(', ')}
+          {showAllPakistan ? 'All Punjab Routes' : selectedCities.join(', ')}
         </span>
       </div>
 

@@ -4,6 +4,9 @@ import {
   ExternalLink,
   MapPin,
   Navigation,
+  Power,
+  Radar,
+  Search,
   ShieldCheck,
   SlidersHorizontal,
   Star,
@@ -28,8 +31,9 @@ import { DriverCityToCityPanel } from './DriverCityToCityPanel';
 import { DriverWalletPanel } from './DriverWalletPanel';
 import { DriverPageView } from './DriverSideDrawer';
 import { SlideToConfirm } from './SlideToConfirm';
+import defaultDriverPhoto from '../assets/images/driver_avatar_1_1797943695805.jpg';
 
-const DEFAULT_DRIVER_PHOTO = '/src/assets/images/driver_avatar_1_1797943695805.jpg';
+const DEFAULT_DRIVER_PHOTO = defaultDriverPhoto;
 
 interface DriverModePanelProps {
   isOnline: boolean;
@@ -68,6 +72,7 @@ interface DriverModePanelProps {
   paymentOpen: DriverPaymentMethod | null;
   onChangePaymentOpen: (method: DriverPaymentMethod | null) => void;
   onOpenDriverMenu: () => void;
+  onOpenAllPakistanLocations?: () => void;
 }
 
 const DEFAULT_INTERCITY_CITIES = ['Lahore', 'Islamabad', 'Karachi', 'Multan', 'Arifwala'];
@@ -105,6 +110,7 @@ export function DriverModePanel({
   paymentOpen,
   onChangePaymentOpen,
   onOpenDriverMenu,
+  onOpenAllPakistanLocations,
 }: DriverModePanelProps) {
   const [counterDrafts, setCounterDrafts] = useState<Record<string, number>>({});
   const [openCounterId, setOpenCounterId] = useState<string | null>(null);
@@ -170,6 +176,7 @@ export function DriverModePanel({
         onDeclineRequest={onDeclineRequest}
         onRefreshRequests={onRefreshRequests}
         onBack={() => onChangeView('home')}
+        onOpenAllPakistanLocations={onOpenAllPakistanLocations}
       />
     );
   }
@@ -294,7 +301,81 @@ export function DriverModePanel({
         </div>
       </div>
 
-      {/* Currently Accepted Driver Trip with Auto Google Maps Navigation & Swipe Steps */}
+      {/* Prominent ON / OFF Switch directly ABOVE Driver Radar & Requests */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm space-y-2.5 dark:border-neutral-800 dark:bg-neutral-900">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900 dark:text-white">
+              <span
+                className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                  isOnline ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                }`}
+              />
+              {isOnline ? 'Driver Online (ON)' : 'Driver Offline (OFF)'}
+            </div>
+            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-neutral-400">
+              {isOnline
+                ? `${cityName} Radar active · Live rides open`
+                : 'ON karein taake Suba Punjab ki rides milein'}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isOnline}
+            aria-label={isOnline ? 'Turn driver offline' : 'Turn driver online'}
+            onClick={onToggleOnline}
+            className={`inline-flex min-h-[42px] shrink-0 items-center gap-1 rounded-full border p-1 shadow-sm transition-colors cursor-pointer ${
+              isOnline
+                ? 'border-[#8BD61D] bg-[#A7F432] text-slate-900'
+                : 'border-slate-300 bg-slate-100 text-slate-700 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
+            }`}
+          >
+            <span
+              className={`inline-flex min-h-[32px] items-center rounded-full px-2.5 text-[11px] font-extrabold transition-colors whitespace-nowrap ${
+                !isOnline
+                  ? 'bg-slate-900 text-white shadow-sm dark:bg-neutral-600'
+                  : 'text-slate-700/70'
+              }`}
+            >
+              OFF
+            </span>
+            <span
+              className={`inline-flex min-h-[32px] items-center gap-1 rounded-full px-2.5 text-[11px] font-extrabold transition-colors whitespace-nowrap ${
+                isOnline
+                  ? 'bg-slate-900 text-[#A7F432] shadow-sm'
+                  : 'text-slate-500 dark:text-neutral-400'
+              }`}
+            >
+              <Power className="h-3 w-3" strokeWidth={2.6} />
+              ON
+            </span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => onChangeView('radar')}
+            className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-bold text-[#A7F432] transition-colors hover:bg-slate-800 dark:bg-[#A7F432] dark:text-slate-950 cursor-pointer"
+          >
+            <Radar className="h-3.5 w-3.5 shrink-0" />
+            <span>Open Radar</span>
+          </button>
+          {onOpenAllPakistanLocations && (
+            <button
+              type="button"
+              onClick={onOpenAllPakistanLocations}
+              className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-900 transition-colors hover:border-slate-900 hover:bg-white dark:border-neutral-700 dark:bg-neutral-800 dark:text-white dark:hover:border-[#A7F432] cursor-pointer"
+            >
+              <Search className="h-3.5 w-3.5 shrink-0 text-[#01411C] dark:text-[#A7F432]" />
+              <span className="truncate">Punjab Gaon / Stops</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Currently Accepted Driver Trip with OpenStreetMap Navigation & Swipe Steps */}
       {acceptedTrip && (() => {
         const phase = acceptedTrip.tripPhase ?? 'to_pickup';
         const fareAmount = acceptedTrip.myBidFare ?? acceptedTrip.offeredFare;
@@ -399,7 +480,7 @@ export function DriverModePanel({
               </div>
             </div>
 
-            {/* Google Maps Live Turn-by-Turn Launch Row */}
+            {/* OpenStreetMap Live Launch Row */}
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -421,7 +502,7 @@ export function DriverModePanel({
                 className="flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white hover:bg-blue-500"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
-                {phase === 'to_drop' ? 'Google Maps (Drop)' : 'Google Maps (Pickup)'}
+                {phase === 'to_drop' ? 'OpenStreetMap (Drop)' : 'OpenStreetMap (Pickup)'}
               </a>
             </div>
 
@@ -498,7 +579,7 @@ export function DriverModePanel({
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-8 text-center dark:border-neutral-700 dark:bg-neutral-900">
           <p className="text-sm font-semibold text-slate-800 dark:text-white">No open requests right now</p>
           <p className="mt-1 text-xs text-slate-500 dark:text-neutral-400">
-            City Ride radar ki had 3 km hai — City to City pure Pakistan se aa sakti hai.
+            City Ride radar ki had 3 km hai — City to City pure Suba Punjab se aa sakti hai.
           </p>
           <button
             type="button"
