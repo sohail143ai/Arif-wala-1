@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   FileCheck2,
   Headphones,
+  MessageCircle,
   MessageSquare,
   Phone,
   ShieldCheck,
@@ -47,7 +48,7 @@ const VEHICLE_PHOTO_SLOTS: DocSlotConfig[] = [
   { key: 'vehiclePhotoSide', label: 'Vehicle Side', hint: 'Clean side angle', capture: 'environment' },
 ];
 
-const SUPPORT_PHONE = '+923001234567';
+const CATEGORY_VEHICLES: Record<string, string[]> = { Car: ['Suzuki Mehran','Suzuki Alto','Suzuki Cultus','Suzuki Wagon R','Suzuki Swift','Suzuki Bolan','Suzuki Ravi','Suzuki Every','Suzuki APV','Toyota Corolla','Toyota Yaris','Toyota Camry','Toyota Fortuner','Toyota Hilux','Toyota Land Cruiser','Toyota Prado','Toyota Aqua','Toyota Prius','Toyota Vitz','Honda Civic','Honda City','Honda Accord','Honda BR-V','Honda HR-V','Honda CR-V','Honda Vezel','Honda Fit','Kia Picanto','Kia Sportage','Kia Stonic','Kia Sorento','Kia Carnival','Hyundai Tucson','Hyundai Elantra','Hyundai Sonata','Hyundai Santro','Hyundai Shehzore','Changan Alsvin','Changan Karvaan','Changan Oshan X7','Proton Saga','Proton X70','MG HS','MG ZS','Haval Jolion','Haval H6','Daihatsu Cuore','Daihatsu Mira','Daihatsu Move','Nissan Dayz','Nissan Note','Mitsubishi Mirage','FAW V2','FAW XPV','United Bravo','United Alpha','Prince Pearl','Other Car'], 'Auto Rickshaw': ['Qingqi Rickshaw','New Asia Rickshaw','Tez Raftar Rickshaw','United Rickshaw','Road Prince Rickshaw','Super Asia Rickshaw','Metro Rickshaw','Sazgar Rickshaw','Crown Rickshaw','ZXMCO Rickshaw','Other Auto Rickshaw'], Bike: ['Honda CD 70','Honda CD 70 Dream','Honda Pridor','Honda CG 125','Honda CG 125S','Honda CB 125F','Honda CB 150F','Yamaha YBR 125','Yamaha YBR 125G','Yamaha YB 125Z','Yamaha YB 125Z DX','Suzuki GD 110S','Suzuki GS 150','Suzuki GR 150','Suzuki GSX 125','Road Prince 70','Road Prince 125','United US 70','United US 125','Super Power 70','Super Power 125','Unique 70','Unique 125','Metro 70','Metro 125','Hi-Speed 70','Hi-Speed 125','Crown 70','Crown 125','ZXMCO 70','ZXMCO 125','Other Bike'], Courier: ['Honda CD 70 Courier Bike','Honda CG 125 Courier Bike','Yamaha YBR 125 Courier Bike','Suzuki GD 110S Courier Bike','Road Prince Courier Bike','United Courier Bike','Suzuki Bolan Courier Van','Suzuki Ravi Courier Pickup','Suzuki Every Courier Van','Changan Karvaan Courier Van','Hyundai Shehzore Courier Pickup','Toyota Hilux Courier Pickup','Other Courier Vehicle'] }; const CATEGORY_DOCUMENTS: Record<string, string[]> = { Car: ['CNIC Front & Back','Valid Driving License (Car) Front & Back','Vehicle Registration Smart Card / Registration Book','Vehicle Fitness Certificate (commercial use)','Route Permit (commercial use)','Vehicle Insurance','Car Front Photo (number plate visible)','Car Side Photo','Driver Live Photo (Live Selfie)','Live Photo Holding Licence Card','Live Photo With Vehicle'], 'Auto Rickshaw': ['CNIC Front & Back','Valid Driving License (Rickshaw) Front & Back','Rickshaw Registration Smart Card / Registration Book','Rickshaw Fitness Certificate','Route Permit','Vehicle Insurance','Auto Rickshaw Front Photo (number plate visible)','Auto Rickshaw Side Photo','Driver Live Photo (Live Selfie)','Live Photo Holding Licence Card','Live Photo With Vehicle'], Bike: ['CNIC Front & Back','Valid Motorcycle Driving License Front & Back','Bike Registration Smart Card / Registration Book','Vehicle Insurance','Bike Front Photo (number plate visible)','Bike Side Photo','Driver Live Photo (Live Selfie)','Live Photo Holding Licence Card','Live Photo With Vehicle'], Courier: ['CNIC Front & Back','Valid Driving License Front & Back','Courier Vehicle Registration Smart Card / Registration Book','Vehicle Fitness Certificate (commercial use)','Route Permit (commercial use)','Vehicle Insurance','Courier Vehicle Front Photo (number plate visible)','Courier Vehicle Side Photo','Driver Live Photo (Live Selfie)','Live Photo Holding Licence Card','Live Photo With Vehicle'] }; const SUPPORT_PHONE = '03081467153';
 
 export function DriverProfileHub({
   profile,
@@ -56,7 +57,7 @@ export function DriverProfileHub({
   onBack,
   onNotify,
 }: DriverProfileHubProps) {
-  const [activeTab, setActiveTab] = useState<DriverHubTab>(initialTab);
+  const [vehicleStep, setVehicleStep] = useState(1); const [vehicleCategory, setVehicleCategory] = useState(''); const [categoryVehicleName, setCategoryVehicleName] = useState(''); const [vehicleClassName, setVehicleClassName] = useState(''); const [vehicleModelYear, setVehicleModelYear] = useState(''); const [vehiclePlate, setVehiclePlate] = useState(''); const [vehicleCityToCity, setVehicleCityToCity] = useState(false); const [activeTab, setActiveTab] = useState<DriverHubTab>(initialTab);
   const [draft, setDraft] = useState<DriverRegistrationData>(profile);
   const [uploadingKey, setUploadingKey] = useState<DriverDocumentKey | null>(null);
 
@@ -65,10 +66,6 @@ export function DriverProfileHub({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-
-  // Support SMS composer state
-  const [smsText, setSmsText] = useState('');
-  const [smsSentNote, setSmsSentNote] = useState<string | null>(null);
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -219,17 +216,6 @@ export function DriverProfileHub({
     onNotify('Online registration submitted! All required documents saved.');
   };
 
-  const handleSendQuickSms = () => {
-    const trimmed = smsText.trim();
-    if (!trimmed) {
-      onNotify('Please write your SMS message first');
-      return;
-    }
-    setSmsSentNote(`SMS queued for Arifwala Driver Support (${SUPPORT_PHONE})`);
-    setSmsText('');
-    onNotify('SMS sent to support team');
-  };
-
   const renderUploadSlot = (slot: DocSlotConfig) => {
     const src = draft.documents[slot.key];
     const isBusy = uploadingKey === slot.key;
@@ -330,7 +316,22 @@ export function DriverProfileHub({
 
       {activeTab === 'register' ? (
         <div className="space-y-4">
-          {/* Legal & Security Warning Notice */}
+          <div className="space-y-2 rounded-3xl border border-slate-200 bg-white p-3 shadow-sm">
+<button type="button" onClick={() => onNotify('Wallet: open Wallet from the driver side menu.')} className="flex w-full items-center justify-between rounded-2xl bg-slate-50 px-3 py-2 text-left text-sm font-black text-slate-900">Wallet<span className="text-xs font-bold text-slate-400"></span></button>
+<button type="button" onClick={() => onNotify('My vehicles: add your vehicle documents below.')} className="flex w-full items-center justify-between rounded-2xl bg-slate-50 px-3 py-2 text-left text-sm font-black text-slate-900">My vehicles<span className="text-xs font-bold text-slate-400"></span></button>
+<button type="button" onClick={() => setActiveTab('register')} className="flex w-full items-center justify-between rounded-2xl bg-slate-50 px-3 py-2 text-left text-sm font-black text-slate-900">Change documents<span className="text-xs font-bold text-slate-400"></span></button>
+<button type="button" onClick={() => onNotify('Verification: complete CNIC, license and selfie documents below.')} className="flex w-full items-center justify-between rounded-2xl bg-slate-50 px-3 py-2 text-left text-sm font-black text-slate-900">Verification<span className="text-xs font-bold text-slate-400"></span></button>
+<div className="flex w-full items-center justify-between rounded-2xl bg-slate-50 px-4 py-3 font-black text-slate-900">City<input defaultValue="" placeholder="" aria-label="City" className="w-32 bg-transparent text-right text-sm font-bold outline-none" /></div>
+</div>
+<div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+<div className="mb-2 flex items-center justify-between"><span className="text-xs font-black text-slate-900">My vehicles</span><span className="text-[10px] font-bold text-slate-400">Step {vehicleStep}/4</span></div>
+<div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-4"><h3 className="text-lg font-black text-slate-900">Driver Category Select Karein</h3><p className="text-xs font-semibold text-slate-600">Car, Auto Rickshaw, Bike ya Courier — apni category chunein. Sirf model 2005 se upar (2006 ya naya) vehicle qabool hoga.</p><div className="mt-3 grid grid-cols-2 gap-2">{['Car','Auto Rickshaw','Bike','Courier'].map((cat) => (<button key={cat} type="button" onClick={() => { setVehicleCategory(cat); setCategoryVehicleName(''); }} className={vehicleCategory === cat ? 'min-h-[52px] rounded-2xl bg-emerald-600 px-3 py-3 text-base font-black text-white shadow' : 'min-h-[52px] rounded-2xl bg-white px-3 py-3 text-base font-black text-slate-800 border border-slate-200'}>{cat}</button>))}</div>{vehicleCategory && CATEGORY_VEHICLES[vehicleCategory] && (<div className="mt-3 space-y-3"><label className="block text-xs font-black uppercase tracking-wide text-slate-600">{vehicleCategory} Vehicle Naam / Model</label><select value={categoryVehicleName} onChange={(e) => setCategoryVehicleName(e.target.value)} className="w-full rounded-2xl border border-slate-300 bg-white px-3 py-3 text-sm font-bold"><option value="">Vehicle select karein</option>{CATEGORY_VEHICLES[vehicleCategory].map((v) => (<option key={v} value={v}>{v}</option>))}</select>{vehicleCategory === 'Car' && (<div><label className="block text-xs font-black uppercase tracking-wide text-slate-600">Vehicle Class</label><select value={vehicleClassName} onChange={(e) => setVehicleClassName(e.target.value)} className="mt-1 w-full rounded-2xl border border-slate-300 bg-white px-3 py-3 text-sm font-bold"><option value="">Class select karein</option><option value="Economy">Economy</option><option value="Comfort">Comfort</option><option value="Business">Business</option></select><p className="mt-2 rounded-2xl bg-amber-100 p-3 text-sm font-black text-amber-900">Comfort Policy: Comfort gaadi sirf model 2016 ya us se upar ki leni hai. model 2016 se neeche ki gaadi Comfort mein nahi leni — woh Economy class mein register hogi.</p>{vehicleClassName === 'Comfort' && (<p className="mt-2 rounded-2xl bg-red-100 p-3 text-sm font-black text-red-800">Comfort select ho gaya: gaadi ka model 2016 ya us se upar hona lazmi hai, 2020 se neeche Comfort qabool nahi.</p>)}<p className="mt-2 rounded-2xl bg-blue-100 p-3 text-sm font-black text-blue-900">Business Policy: Business class mein badi gaadiyan lagengi, jaise Toyota aur Honda ki badi gaadiyan (Corolla, Camry, Fortuner, Hilux, Land Cruiser, Prado, Civic, Accord, BR-V, HR-V, CR-V waghera). Business ke liye model 2016 ya us se upar hona chahiye — 2016 se upar wali badi gaadi Business mein lag jayegi, 2016 se neeche Business nahi leni.</p>{vehicleClassName === 'Business' && (<p className="mt-2 rounded-2xl bg-red-100 p-3 text-sm font-black text-red-800">Business select ho gaya: badi gaadi (Toyota/Honda waghera) aur model 2016 ya us se upar hona lazmi hai.</p>)}</div>)}<div className="rounded-2xl bg-white p-3"><p className="text-sm font-black text-slate-900">{vehicleCategory} Documents (Sarkari Policy)</p><ul className="mt-2 list-disc space-y-1 pl-5 text-sm font-semibold text-slate-700">{CATEGORY_DOCUMENTS[vehicleCategory].map((d) => (<li key={d}>{d}</li>))}</ul><div className="mt-3 grid gap-2"><label className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-black text-slate-800">Licence Pakdi Hui Live Tasveer<input type="file" accept="image/*" capture="user" className="mt-2 block w-full text-xs font-semibold" /></label><label className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-black text-slate-800">Gaadi Ke Saath Live Tasveer<input type="file" accept="image/*" capture="environment" className="mt-2 block w-full text-xs font-semibold" /></label></div><p className="mt-2 text-xs font-semibold text-slate-500">Licence card, gaadi documents, gaadi tasveerein aur driver live tasveer neeche wale fields mein bhi upload karein. Model 2005 se upar (2006 ya naya) hona chahiye.</p></div></div>)}</div> {vehicleStep === 1 && (<div><label className="mb-1 block text-[11px] font-black text-slate-600">Vehicle category</label><select value={vehicleCategory} onChange={(e) => setVehicleCategory(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-bold outline-none"><option value=""></option>{['Suzuki Mehran','Suzuki Cultus','Suzuki Wagon R','Suzuki Alto','Suzuki Bolan','Suzuki Ravi','Suzuki Swift','Suzuki Jimny','Suzuki APV','Toyota Corolla','Toyota Yaris','Toyota Camry','Toyota Fortuner','Toyota Hilux','Toyota Hiace','Honda City','Honda Civic','Honda BR-V','Honda HR-V','Honda CR-V','Honda Accord','Kia Picanto','Kia Sportage','Kia Sorento','Kia Stonic','Kia Carnival','Hyundai Tucson','Hyundai Elantra','Hyundai Sonata','Hyundai Santa Fe','Hyundai Porter','Changan Alsvin','Changan Karvaan','Changan M9','Changan Oshan X7','MG HS','MG ZS','Haval H6','Haval Jolion','Proton Saga','Proton X70','Prince Pearl','DFSK Glory','United Bravo','United Alpha','Rickshaw','Moto Bike','Loader','City to City'].map((car) => <option key={car} value={car}>{car}</option>)}</select></div>)}
+{vehicleStep === 2 && (<div><label className="mb-1 block text-[11px] font-black text-slate-600">Model year (2005+)</label><select value={vehicleModelYear} onChange={(e) => setVehicleModelYear(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-bold outline-none"><option value=""></option>{Array.from({ length: 21 }, (_, i) => String(2006 + i)).map((year) => <option key={year} value={year}>{year}</option>)}</select></div>)}
+{vehicleStep === 3 && (<div><label className="mb-1 block text-[11px] font-black text-slate-600">Number plate</label><input value={vehiclePlate} onChange={(e) => setVehiclePlate(e.target.value.toUpperCase())} placeholder="" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-bold uppercase outline-none" /></div>)}
+{vehicleStep === 4 && (<div className="space-y-2"><button type="button" onClick={() => setVehicleCityToCity((v) => !v)} className={vehicleCityToCity ? 'w-full rounded-xl bg-lime-400 px-3 py-2 text-xs font-black text-black' : 'w-full rounded-xl bg-slate-100 px-3 py-2 text-xs font-black text-slate-900'}>City to City option {vehicleCityToCity ? 'ON' : 'OFF'}</button><p className="text-[11px] font-bold text-slate-500">{vehicleCategory} {vehicleModelYear} {vehiclePlate}</p></div>)}
+<div className="mt-3 flex justify-between gap-2"><button type="button" disabled={vehicleStep === 1} onClick={() => setVehicleStep((s) => Math.max(1, s - 1))} className="rounded-full bg-slate-100 px-3 py-1.5 text-[11px] font-black text-slate-900 disabled:opacity-40">Back</button>{vehicleStep < 4 ? <button type="button" onClick={() => setVehicleStep((s) => Math.min(4, s + 1))} className="rounded-full bg-slate-900 px-3 py-1.5 text-[11px] font-black text-white">Next</button> : <button type="button" onClick={() => onNotify('Vehicle saved: ' + vehicleCategory + ' ' + vehicleModelYear + ' ' + vehiclePlate + (vehicleCityToCity ? ' City to City' : ''))} className="rounded-full bg-lime-400 px-3 py-1.5 text-[11px] font-black text-black">Save</button>}</div>
+</div>
+{/* Legal & Security Warning Notice */}
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
             <strong>⚠️ Qanooni Intibah:</strong> Fake registrations ya jhuthi documents par sakht qanooni karvayi ho sakti hai.
           </div>
@@ -463,8 +464,8 @@ export function DriverProfileHub({
                   onChange={(e) => handleFieldChange('vehicleType', e.target.value as VehicleId)}
                   className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-900 outline-none focus:border-slate-900 focus:bg-white"
                 >
-                  <option value="mini">Ride Mini (Car)</option>
-                  <option value="sedan">Ride AC (Sedan)</option>
+                  <option value="mini">Ride Economy (Car)</option>
+                  <option value="sedan">Ride Comfort (Car)</option>
                   <option value="auto">Rickshaw</option>
                   <option value="moto">Moto Bike</option>
                   <option value="freight">Loader / Courier</option>
@@ -675,7 +676,21 @@ export function DriverProfileHub({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <a
+              href={`https://wa.me/${SUPPORT_PHONE.replace(/\D/g, '')}?text=${encodeURIComponent(
+                `Assalam-o-Alaikum Arifwala PK Driver Support! Name: ${
+                  draft.fullName || 'Driver'
+                }, Phone: ${draft.phone || 'N/A'}`
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 text-xs font-extrabold text-white shadow-sm transition-colors hover:bg-[#1ebe5d]"
+            >
+              <MessageCircle className="h-4 w-4" strokeWidth={2.4} />
+              WhatsApp Driver Support
+            </a>
+
+            <div className="grid grid-cols-2 gap-2.5">
               <a
                 href={`tel:${SUPPORT_PHONE}`}
                 className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white transition-colors hover:bg-slate-800"
@@ -693,55 +708,6 @@ export function DriverProfileHub({
                 Open SMS App
               </a>
             </div>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-emerald-600" />
-              <h3 className="font-display text-sm font-bold text-slate-900">
-                Send Quick SMS to Support
-              </h3>
-            </div>
-
-            <textarea
-              rows={3}
-              value={smsText}
-              onChange={(e) => setSmsText(e.target.value)}
-              placeholder="Write your question (e.g. CNIC verification check, courier help, wallet payout)..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-900 outline-none focus:border-slate-900 focus:bg-white"
-            />
-
-            <div className="flex flex-wrap gap-1.5">
-              {[
-                'Check my document verification status',
-                'Need wallet payout support',
-                'Courier / loader booking help',
-              ].map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => setSmsText(preset)}
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
-                >
-                  {preset}
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={handleSendQuickSms}
-              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-xs font-bold text-[#A7F432] hover:bg-slate-800 cursor-pointer"
-            >
-              <MessageSquare className="h-4 w-4" />
-              Send SMS
-            </button>
-
-            {smsSentNote && (
-              <p className="rounded-xl bg-[#ECFCCB] px-3 py-2 text-xs font-semibold text-emerald-900">
-                {smsSentNote}
-              </p>
-            )}
           </div>
         </div>
       )}

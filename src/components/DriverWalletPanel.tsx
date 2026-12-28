@@ -31,7 +31,7 @@ interface DriverWalletPanelProps {
   onNotify: (msg: string) => void;
 }
 
-const TOPUP_PRESETS = [500, 1000, 2500];
+const TOPUP_PRESETS = [480, 960, 1440];
 
 export function DriverWalletPanel({
   walletBalance,
@@ -47,7 +47,7 @@ export function DriverWalletPanel({
   onBack,
   onNotify,
 }: DriverWalletPanelProps) {
-  const [withdrawAmount, setWithdrawAmount] = useState('1000');
+  const [withdrawAmount, setWithdrawAmount] = useState('1000'); const [showTopUp, setShowTopUp] = useState(false); const [topUpAmount, setTopUpAmount] = useState(0); const [topUpMethod, setTopUpMethod] = useState('Easypaisa'); const [topUpBank, setTopUpBank] = useState('Meezan Bank'); const [topUpAccount, setTopUpAccount] = useState('');
   const [earningsPeriod, setEarningsPeriod] = useState<'today' | 'week' | 'month'>('today');
   const preferred = paymentAccounts.preferredMethod;
   const periodLabel =
@@ -164,7 +164,7 @@ export function DriverWalletPanel({
           </span>
         </button>
 
-        {/* Quick Top-Up Buttons */}
+        <button type="button" onClick={() => setShowTopUp(true)} className="flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#A7F432] font-bold text-slate-950">Top up</button><div className="space-y-1.5"><div className="text-[11px] font-medium text-slate-300">Payment methods</div>{['Easypaisa','JazzCash','Bank transfer','Virtual credit card'].map((m) => (<div key={m} className="flex items-center justify-between rounded-xl border border-slate-700 px-3 py-2.5"><span className="text-sm font-semibold text-white">{m}{m === 'Bank transfer' ? ' · All banks' : ''}</span><button type="button" onClick={() => { setTopUpMethod(m); setShowTopUp(true); }} className="text-xs font-bold text-[#A7F432]">Connect</button></div>))}</div>{showTopUp && (<div className="space-y-3 rounded-2xl border border-[#A7F432]/40 bg-slate-900 p-3"><div className="flex items-center justify-between"><span className="font-bold text-white">Top up wallet</span><button type="button" onClick={() => setShowTopUp(false)} className="text-slate-300">✕</button></div><div className="text-xs text-slate-300">Balance {formatINR(walletBalance)} · Connected with Admin Panel</div><div className="grid grid-cols-3 gap-2">{[480,960,1440].map((amt) => (<button key={amt} type="button" onClick={() => setTopUpAmount(amt)} className={topUpAmount === amt ? 'rounded-xl bg-[#A7F432] py-2 font-bold text-slate-950' : 'rounded-xl border border-slate-700 py-2 font-bold text-white'}>Rs. {amt}</button>))}</div><div className="grid grid-cols-2 gap-2">{['Easypaisa','JazzCash','Bank transfer','Virtual credit card'].map((m) => (<button key={m} type="button" onClick={() => setTopUpMethod(m)} className={topUpMethod === m ? 'rounded-xl bg-white py-2 text-sm font-bold text-slate-950' : 'rounded-xl border border-slate-700 py-2 text-sm font-semibold text-white'}>{m}</button>))}</div>{topUpMethod === 'Bank transfer' && (<select value={topUpBank} onChange={(e) => setTopUpBank(e.target.value)} className="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-white">{['Meezan Bank','HBL','UBL','MCB Bank','Allied Bank','Bank Alfalah','Faysal Bank','Askari Bank','Bank of Punjab','JS Bank','Soneri Bank','Standard Chartered','Habib Metropolitan','BankIslami','Dubai Islamic Bank','Al Baraka Bank','National Bank of Pakistan','Zarai Taraqiati Bank','Sindh Bank','Bank of Khyber','First Women Bank','SME Bank','Industrial Development Bank'].map((b) => (<option key={b} value={b}>{b}</option>))}</select>)}<input value={topUpAccount} onChange={(e) => setTopUpAccount(e.target.value)} placeholder={topUpMethod === 'Virtual credit card' ? 'Virtual credit card number' : topUpMethod + ' account number'} className="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-white" /><button type="button" onClick={() => { if (!topUpAmount) return; onTopUp(topUpAmount); setShowTopUp(false); }} className="flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#A7F432] font-bold text-slate-950">Confirm top up Rs. {topUpAmount} via {topUpMethod === 'Bank transfer' ? topUpBank : topUpMethod}</button></div>)}{/* Quick Top-Up Buttons */}
         <div className="space-y-1.5">
           <div className="text-[11px] font-medium text-slate-300">Quick Top-up</div>
           <div className="grid grid-cols-3 gap-2">
@@ -172,7 +172,7 @@ export function DriverWalletPanel({
               <button
                 key={amt}
                 type="button"
-                onClick={() => onTopUp(amt)}
+                onClick={() => { setTopUpAmount(amt); setShowTopUp(true); }}
                 className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-800 text-xs font-bold text-white transition-colors hover:border-[#A7F432] hover:text-[#A7F432] cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -183,34 +183,7 @@ export function DriverWalletPanel({
         </div>
       </div>
 
-      {/* Separate Khatas: Company Revenue vs Government Tax */}
-      <div className="grid grid-cols-2 gap-2.5">
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-800/60 dark:bg-emerald-950/30">
-          <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-emerald-800 dark:text-emerald-300">
-            <Building2 className="h-3.5 w-3.5 shrink-0" />
-            Company Khata
-          </div>
-          <div className="mt-1 font-mono text-base font-extrabold tabular-nums text-emerald-950 dark:text-emerald-200">
-            {formatINR(companyBalance)}
-          </div>
-          <div className="text-[10px] text-emerald-800/80 dark:text-emerald-300/70">
-            Auto-cut commission
-          </div>
-        </div>
 
-        <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-800/60 dark:bg-amber-950/30">
-          <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-300">
-            <Landmark className="h-3.5 w-3.5 shrink-0" />
-            Govt Tax Khata
-          </div>
-          <div className="mt-1 font-mono text-base font-extrabold tabular-nums text-amber-950 dark:text-amber-200">
-            {formatINR(govTaxBalance)}
-          </div>
-          <div className="text-[10px] text-amber-800/80 dark:text-amber-300/70">
-            Tax alag khata
-          </div>
-        </div>
-      </div>
 
       {/* Payout / Withdraw Card */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100">

@@ -233,7 +233,7 @@ export interface DriverRequestItem {
   myBidFare?: number;
   commissionDeducted?: number;
   taxDeducted?: number;
-  netDriverEarning?: number;
+  netDriverEarning?: number; riderPhone?: string; riderPhotoUrl?: string; pickupAddress?: string; dropAddress?: string; acceptedAt?: number; startedAt?: number; completedAt?: number;
   createdAt: number;
 }
 
@@ -378,3 +378,49 @@ export interface DriverSettlementReceipt {
   govTaxKhataTotal: number;
   completedAt: number;
 }
+
+export type ServerConnectionStatus = 'connecting' | 'connected' | 'offline';
+
+export interface FareRuleItem {
+  id: string;
+  vehicleId: VehicleId;
+  name: string;
+  baseFare: number;
+  perKmRate: number;
+  minFare: number;
+  active: boolean;
+  updatedAtMs: number;
+}
+
+export interface RideTypeItem {
+  id: VehicleId;
+  name: string;
+  subtitle: string;
+  seats: string;
+  category: 'city' | 'freight' | 'intercity';
+  baseFare: number;
+  perKmRate: number;
+  minFare: number;
+  active: boolean;
+  updatedAtMs: number;
+}
+
+export interface CampaignItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  code: string;
+  discountPct: number;
+  active: boolean;
+  updatedAtMs: number;
+}
+
+export interface PaymentMethodItem {
+  id: string;
+  label: string;
+  hint: string;
+  enabled: boolean;
+  sortOrder: number;
+  updatedAtMs: number;
+}
+

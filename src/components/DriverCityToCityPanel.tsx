@@ -1,65 +1,81 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+
 import {
   ArrowLeft,
+  Calendar,
   Check,
-  Compass,
-  Loader2,
+  ChevronRight,
+  HelpCircle,
   MapPin,
-  Search,
+  PhoneCall,
+  Plus,
   Star,
   Users,
+  X,
 } from 'lucide-react';
 import { DriverRequestItem, PaymentMethod } from '../types/ride';
-import { formatINR } from '../utils/fare';
-import { useAutocompleteSuggestions } from '../hooks/useAutocompleteSuggestions';
+import DriverAcceptedCustomerCard from './DriverAcceptedCustomerCard'; import { formatINR } from '../utils/fare';
 import { formatDriverPaymentLabel } from './DriverPaymentsPanel';
 
-const INTERCITY_HUB_CITIES = [
+const PUNJAB_CITIES_LIST = [
   'Lahore',
   'Rawalpindi',
-  'Multan',
   'Faisalabad',
+  'Multan',
   'Gujranwala',
   'Sialkot',
   'Bahawalpur',
-  'Rahim Yar Khan',
   'Sargodha',
   'Arifwala',
-  'Pakpattan',
-  'Sahiwal',
-  'Burewala',
-  'Okara',
-  'Kasur',
-  'Vehari',
   'Sheikhupura',
-  'Gujrat',
-  'Jhelum',
-  'Chakwal',
-  'Attock',
   'Jhang',
+  'Rahim Yar Khan',
+  'Gujrat',
+  'Kasur',
+  'Sahiwal',
+  'Wah Cantonment',
   'Dera Ghazi Khan',
-  'Khanewal',
-  'Mian Channu',
-  'Toba Tek Singh',
-  'Chishtian',
-  'Bahawalnagar',
-  'Murree',
-  'Sadiqabad',
-  'Mianwali',
-  'Layyah',
-  'Lodhran',
-  'Muzaffargarh',
+  'Okara',
   'Chiniot',
+  'Kamoke',
   'Hafizabad',
-  'Narowal',
+  'Sadiqabad',
+  'Burewala',
+  'Khanewal',
+  'Muzaffargarh',
   'Mandi Bahauddin',
-  'Nankana Sahib',
+  'Abbottabad',
+  'Jhelum',
+  'Khanpur',
+  'Pakpattan',
+  'Daska',
+  'Gojra',
+  'Muridke',
+  'Bahawalnagar',
+  'Samundri',
+  'Jaranwala',
+  'Chishtian',
+  'Attock',
+  'Vehari',
+  'Kot Addu',
+  'Chakwal',
+  'Mian Channu',
+  'Layyah',
+  'Taxila',
+  'Nowshera',
+  'Khushab',
+  'Mianwali',
+  'Lodhran',
+  'Hasilpur',
+  'Bhalwal',
 ];
 
 interface IntercityDriverLead {
   id: string;
   riderName: string;
+  riderPhone: string;
   riderRating: number;
+  ordersCount: number;
   fromCity: string;
   toCity: string;
   distanceKm: number;
@@ -67,10 +83,58 @@ interface IntercityDriverLead {
   departureTime: string;
   offeredFare: number;
   paymentMethod: PaymentMethod;
+  rideType: 'Fast pickup' | 'Private ride' | 'Standard';
   note?: string;
 }
 
-const INTERCITY_LEADS: IntercityDriverLead[] = [];
+const DEFAULT_INTERCITY_LEADS: IntercityDriverLead[] = [
+  {
+    id: 'ic_demo_1',
+    riderName: 'Tajammal',
+    riderPhone: '+92 300 1234567',
+    riderRating: 4.9,
+    ordersCount: 29,
+    fromCity: 'Pakistan, Lahore Junction, Swami Nagar, Lahore',
+    toCity: 'Chak 14/8 R, Mian Channu, Pakistan, Chak 14/8-AR',
+    distanceKm: 260,
+    passengers: 4,
+    departureTime: 'As soon as possible',
+    offeredFare: 13800,
+    paymentMethod: 'cash',
+    rideType: 'Fast pickup',
+    note: 'Family trip with luggage',
+  },
+  {
+    id: 'ic_demo_2',
+    riderName: 'Muhammad Usman',
+    riderPhone: '+92 301 9876543',
+    riderRating: 4.85,
+    ordersCount: 44,
+    fromCity: 'Arifwala City Adda',
+    toCity: 'Islamabad G-9 Markaz, Islamabad',
+    distanceKm: 390,
+    passengers: 3,
+    departureTime: 'Today at 4:00 PM',
+    offeredFare: 16500,
+    paymentMethod: 'easypaisa',
+    rideType: 'Private ride',
+  },
+  {
+    id: 'ic_demo_3',
+    riderName: 'Rashid Minhas',
+    riderPhone: '+92 305 5551122',
+    riderRating: 4.92,
+    ordersCount: 62,
+    fromCity: 'Multan Ghanta Ghar',
+    toCity: 'Lahore Badshahi Mosque, Lahore',
+    distanceKm: 340,
+    passengers: 2,
+    departureTime: 'Tomorrow morning',
+    offeredFare: 11200,
+    paymentMethod: 'cash',
+    rideType: 'Fast pickup',
+  },
+];
 
 interface DriverCityToCityPanelProps {
   selectedCities: string[];
@@ -81,7 +145,7 @@ interface DriverCityToCityPanelProps {
   onUpdateSelectedCities: (cities: string[]) => void;
   onAcceptLead: (title: string, fare: number) => boolean;
   onBack: () => void;
-  onNotify: (msg: string) => void;
+  onNotify: (msg: string) => void; walletBalance?: number; onWithdrawWallet?: (amount: number) => void;
 }
 
 export function DriverCityToCityPanel({
@@ -93,96 +157,59 @@ export function DriverCityToCityPanel({
   onUpdateSelectedCities,
   onAcceptLead,
   onBack,
-  onNotify,
+  onNotify, walletBalance = 0, onWithdrawWallet,
 }: DriverCityToCityPanelProps) {
-  const [searchText, setSearchText] = useState('');
-  const [customCityInput, setCustomCityInput] = useState('');
-  const [showAllPakistan, setShowAllPakistan] = useState(true);
+  const [fromCity, setFromCity] = useState(selectedCities[0] || 'Lahore');
+  const [toCity, setToCity] = useState('');
+  const [departureDate, setDepartureDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [notifyNewRequests, setNotifyNewRequests] = useState(true);
+  const [acceptedOrdersCount, setAcceptedOrdersCount] = useState(8);
   const [claimedIds, setClaimedIds] = useState<string[]>([]);
+  const [showCityPickerModal, setShowCityPickerModal] = useState(false);
+  const [cityPickerTarget, setCityPickerTarget] = useState<'from' | 'to'>('from');
+  const [citySearchQuery, setCitySearchQuery] = useState('');
+
+  // Rs. 650 / 24 Hours / 10 Orders Package state
   const [packageActive, setPackageActive] = useState(false);
-  const [ridesRemaining, setRidesRemaining] = useState(10);
+  const [ridesRemaining, setRidesRemaining] = useState(8); const [packageSecondsLeft, setPackageSecondsLeft] = useState(0); useEffect(() => { if (packageSecondsLeft <= 0) return; const t = setInterval(() => setPackageSecondsLeft((s) => Math.max(0, s - 1)), 1000); return () => clearInterval(t); }, [packageSecondsLeft > 0]);
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
 
-  const {
-    suggestions: pkPlaceSuggestions,
-    isLoading: isSearchingPkPlaces,
-    resetSession: resetPkPlaceSuggestions,
-  } = useAutocompleteSuggestions(customCityInput, customCityInput.trim().length >= 2);
-
-  const handleBuyPackage = () => {
-    setPackageActive(true);
-    setRidesRemaining(10);
-    onNotify('Punjab City to City 10-Ride Package (Rs. 800, 24 Hours) activated!');
-  };
-
-  const toggleCity = (cityName: string) => {
-    const exists = selectedCities.includes(cityName);
-    if (exists) {
-      if (selectedCities.length <= 1) {
-        onNotify('Kam az kam 1 shahar muntakhib rehna zaroori hai');
-        return;
-      }
-      onUpdateSelectedCities(selectedCities.filter((c) => c !== cityName));
-      return;
-    }
-    if (selectedCities.length >= 5) {
-      onNotify('Pinned hubs limit 5 hai — "Punjab ON" mode se sab shahar dekh sakte hain');
-      return;
-    }
-    onUpdateSelectedCities([...selectedCities, cityName]);
-  };
-
-  const handleAddCustomCity = () => {
-    const clean = customCityInput.trim();
-    if (!clean) return;
-    if (selectedCities.includes(clean)) {
-      setCustomCityInput('');
-      return;
-    }
-    if (selectedCities.length >= 5) {
-      onUpdateSelectedCities([...selectedCities.slice(1), clean]);
-    } else {
-      onUpdateSelectedCities([...selectedCities, clean]);
-    }
-    setCustomCityInput('');
-    onNotify(`${clean} added to your Pakistan route list`);
-  };
+  const filteredPunjabCities = useMemo(() => {
+    const q = citySearchQuery.trim().toLowerCase();
+    if (!q) return PUNJAB_CITIES_LIST;
+    return PUNJAB_CITIES_LIST.filter((c) => c.toLowerCase().includes(q));
+  }, [citySearchQuery]);
 
   const filteredLeads = useMemo(() => {
-    const q = searchText.trim().toLowerCase();
     const mappedLive: IntercityDriverLead[] = liveRequests
       .filter((r) => r.vehicleId === 'intercity' && r.status !== 'declined')
       .map((r) => ({
         id: r.id,
         riderName: r.riderName,
+        riderPhone: r.riderPhone || '',
         riderRating: r.riderRating,
+        ordersCount: r.riderTrips || 0,
         fromCity: r.pickupName,
         toCity: r.dropName,
         distanceKm: r.distanceKm,
-        passengers: 1,
-        departureTime: 'Live Now',
+        passengers: 3,
+        departureTime: 'As soon as possible',
         offeredFare: r.offeredFare,
         paymentMethod: r.paymentMethod,
+        rideType: 'Fast pickup',
         note: r.note,
       }));
-    const combined = [...mappedLive, ...INTERCITY_LEADS];
+    const combined = [...mappedLive];
     return combined.filter((lead) => {
-      if (!showAllPakistan) {
-        const fromLower = lead.fromCity.toLowerCase();
-        const toLower = lead.toCity.toLowerCase();
-        const matchesSelected = selectedCities.some(
-          (c) =>
-            fromLower.includes(c.toLowerCase()) || toLower.includes(c.toLowerCase())
-        );
-        if (!matchesSelected) return false;
+      if (fromCity.trim() && !lead.fromCity.toLowerCase().includes(fromCity.toLowerCase())) {
+        return false;
       }
-      if (!q) return true;
-      return (
-        lead.fromCity.toLowerCase().includes(q) ||
-        lead.toCity.toLowerCase().includes(q) ||
-        lead.riderName.toLowerCase().includes(q)
-      );
+      if (toCity.trim() && !lead.toCity.toLowerCase().includes(toCity.toLowerCase())) {
+        return false;
+      }
+      return true;
     });
-  }, [liveRequests, selectedCities, searchText, showAllPakistan]);
+  }, [liveRequests, fromCity, toCity]);
 
   const handleClaimLead = (lead: IntercityDriverLead) => {
     if (claimedIds.includes(lead.id)) return;
@@ -190,318 +217,388 @@ export function DriverCityToCityPanel({
     if (isLive) {
       onClaimLiveRequest(lead.id, lead.offeredFare);
       setClaimedIds((prev) => [...prev, lead.id]);
-      if (packageActive && ridesRemaining > 0) {
-        setRidesRemaining((c) => Math.max(0, c - 1));
-      }
+      setAcceptedOrdersCount((c) => c + 1);
+      onNotify(`Sawari accepted! Sawari ko call karein: ${lead.riderPhone}`);
       return;
     }
     const accepted = onAcceptLead(`${lead.fromCity} → ${lead.toCity}`, lead.offeredFare);
     if (!accepted) return;
     setClaimedIds((prev) => [...prev, lead.id]);
-    if (packageActive && ridesRemaining > 0) {
-      setRidesRemaining((c) => Math.max(0, c - 1));
-    }
+    setAcceptedOrdersCount((c) => c + 1);
     const fee = autoDeductCommission
       ? Math.round((lead.offeredFare * commissionPct) / 100)
       : 0;
     onNotify(
       autoDeductCommission && fee > 0
-        ? `Accepted! ${formatINR(fee)} (${commissionPct}%) commission auto-cut to Company Khata`
-        : `City to City request accepted: ${lead.fromCity} → ${lead.toCity}`
+        ? `Accepted! ${formatINR(fee)} commission auto-cut. Call rider: ${lead.riderPhone}`
+        : `City to City request accepted! Sawari phone: ${lead.riderPhone}`
     );
   };
 
+  const handlePurchasePass = () => { if (walletBalance < 650) { onNotify('Insufficient Driver Wallet balance. Please top up Rs. 650 in your Driver Wallet first, then activate City to City.'); return; } onWithdrawWallet?.(650);
+    setPackageActive(true);
+    setRidesRemaining(8); setPackageSecondsLeft(24 * 60 * 60);
+    setShowPaymentModal(false);
+    onNotify('Punjab City to City Pass (Rs. 650 cut from Driver Wallet, 8 Orders, 24 Hours) successfully activated!');
+  };
+
   return (
-    <div className="space-y-4">
-      {/* Header with Back Arrow */}
-      <div className="flex items-center justify-between gap-2">
+    <div className="space-y-4 pb-24 text-white">
+      {liveRequests.filter((r) => r.status === 'accepted').slice(-1).map((r) => (<DriverAcceptedCustomerCard key={r.id} request={r} />))} {/* Top Header: Back + Title */}
+      <div className="flex items-center justify-between gap-2 border-b border-neutral-800 pb-3">
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow-sm transition-colors hover:bg-slate-900 hover:text-[#A7F432] dark:border-neutral-700 dark:bg-neutral-900 dark:text-white cursor-pointer"
+          className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs font-bold text-white shadow-sm transition-colors hover:border-[#B6FF1A] cursor-pointer"
         >
           <ArrowLeft className="h-4 w-4" strokeWidth={2.5} />
           Driver Mode
         </button>
-        <span className="rounded-lg bg-slate-900 px-2.5 py-1 font-mono text-[11px] font-bold text-[#A7F432]">
-          {selectedCities.length}/5 Cities
+        <span className="font-display text-base font-extrabold text-white">
+          City to City
         </span>
+        <span className="w-16" aria-hidden="true" />
       </div>
 
-      {/* City-to-City 10-Ride / Rs. 800 / 24-Hour Package Card */}
-      <div className="rounded-2xl border border-slate-900 bg-slate-900 p-4 text-white space-y-3">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <div className="text-[11px] font-bold text-[#A7F432]">
-              City to City Special Pass
-            </div>
-            <h3 className="mt-0.5 font-display text-base font-extrabold">
-              10 Rides · Rs. 800 · 24 Hours
-            </h3>
-            <p className="mt-1 text-xs text-slate-300">
-              City-to-city safar ke liye yeh special package active karein aur 24 ghante mein 10 intercity rides claim karein.
-            </p>
-          </div>
-          <div className="font-mono text-xl font-bold tabular-nums text-[#A7F432] shrink-0">
-            Rs. 800
-          </div>
-        </div>
-
-        {packageActive ? (
-          <div className="flex items-center justify-between rounded-xl bg-slate-800 p-3 text-xs">
-            <div>
-              <div className="font-bold text-[#A7F432]">Package Active</div>
-              <div className="text-[11px] text-slate-300">
-                {ridesRemaining} rides remaining · 24h validity
-              </div>
-            </div>
-            <span className="rounded-lg bg-[#A7F432] px-3 py-1.5 font-bold text-slate-900 text-xs">
-              Active Pass
+      {/* From (A), To (B) with Plus button listing all Punjab cities */}
+      <div className="rounded-2xl border border-neutral-800 bg-[#1A1D1A] p-4 space-y-3 shadow-lg">
+        {/* From Field (A) with Plus button */}
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-neutral-700/80 bg-[#222521] px-3.5 py-3">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 font-bold text-white text-xs">
+              A
             </span>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={handleBuyPackage}
-            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#A7F432] px-4 text-xs font-bold text-slate-900 transition-colors hover:bg-[#95E31F] cursor-pointer"
-          >
-            <span>Activate 10-Ride Package (Rs. 800)</span>
-          </button>
-        )}
-      </div>
-
-      {/* Punjab City Selector Card */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#01411C] dark:text-[#A7F432]">
-              <Compass className="h-3.5 w-3.5" />
-              Suba Punjab Sawari Finder
-            </div>
-            <h3 className="mt-0.5 font-display text-base font-extrabold text-slate-900 dark:text-white">
-              Pure Suba Punjab mein sawari uthayein
-            </h3>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-neutral-400">
-              Filhaal yeh service sirf Suba Punjab ke shahron, gaon aur stops ke liye hai.
-            </p>
+            <input
+              type="text"
+              value={fromCity}
+              onChange={(e) => setFromCity(e.target.value)}
+              placeholder="From City (e.g. Lahore)"
+              className="w-full bg-transparent text-sm font-bold text-white outline-none placeholder:text-neutral-500"
+            />
           </div>
           <button
             type="button"
-            onClick={() => setShowAllPakistan((v) => !v)}
-            className={`shrink-0 rounded-xl px-2.5 py-1.5 text-[10px] font-extrabold transition-colors cursor-pointer ${
-              showAllPakistan
-                ? 'bg-[#01411C] text-white dark:bg-[#A7F432] dark:text-slate-950'
-                : 'border border-slate-200 bg-slate-50 text-slate-700 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200'
-            }`}
+            onClick={() => {
+              setCityPickerTarget('from');
+              setCitySearchQuery('');
+              setShowCityPickerModal(true);
+            }}
+            aria-label="Open Punjab cities list"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-neutral-800 text-[#B6FF1A] hover:bg-neutral-700 cursor-pointer"
           >
-            {showAllPakistan ? 'Punjab ON' : 'My Cities'}
+            <Plus className="h-5 w-5" strokeWidth={2.5} />
           </button>
         </div>
 
-        {/* Custom Pakistan city, village (gaon) & stop live search */}
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-1.5">
-            <div className="relative flex-1">
-              <input
-                type="text"
-                value={customCityInput}
-                onChange={(e) => setCustomCityInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleAddCustomCity();
-                  }
-                }}
-                placeholder="Koi bhi Pakistani shahar, gaon, chak ya stop/adda likhein…"
-                className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 pl-3 pr-8 text-xs text-slate-900 outline-none focus:border-slate-900 focus:bg-white dark:border-neutral-700 dark:bg-neutral-800 dark:text-white dark:placeholder:text-neutral-500 dark:focus:border-[#A7F432] dark:focus:bg-neutral-800"
-              />
-              {isSearchingPkPlaces && (
-                <Loader2 className="pointer-events-none absolute right-2.5 top-2.5 h-4 w-4 animate-spin text-slate-400" />
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                handleAddCustomCity();
-                resetPkPlaceSuggestions();
-              }}
-              className="h-9 rounded-xl bg-slate-900 px-3 text-xs font-bold text-[#A7F432] hover:bg-slate-800 dark:bg-[#A7F432] dark:text-slate-950 dark:hover:bg-[#95E31F] cursor-pointer"
-            >
-              Add
-            </button>
+        {/* To Field (B) with Plus button */}
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-neutral-700/80 bg-[#222521] px-3.5 py-3">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-600 font-bold text-white text-xs">
+              B
+            </span>
+            <input
+              type="text"
+              value={toCity}
+              onChange={(e) => setToCity(e.target.value)}
+              placeholder="To (Destination City)"
+              className="w-full bg-transparent text-sm font-bold text-white outline-none placeholder:text-neutral-500"
+            />
           </div>
-          {customCityInput.trim().length >= 2 && pkPlaceSuggestions.length > 0 && (
-            <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-neutral-700 dark:bg-neutral-900">
-              {pkPlaceSuggestions.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => {
-                    const label = s.name.trim();
-                    if (!selectedCities.includes(label)) {
-                      if (selectedCities.length >= 5) {
-                        onUpdateSelectedCities([...selectedCities.slice(1), label]);
-                      } else {
-                        onUpdateSelectedCities([...selectedCities, label]);
-                      }
-                    }
-                    setShowAllPakistan(false);
-                    setCustomCityInput('');
-                    resetPkPlaceSuggestions();
-                    onNotify(`${label} added to your Pakistan routes`);
-                  }}
-                  className="flex w-full items-start gap-2 border-b border-slate-100 px-3 py-2 text-left last:border-b-0 hover:bg-slate-50 dark:border-neutral-800 dark:hover:bg-neutral-800 cursor-pointer"
-                >
-                  <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#01411C] dark:text-[#A7F432]" />
-                  <span className="min-w-0">
-                    <span className="block truncate text-xs font-bold text-slate-900 dark:text-white">
-                      {s.name}
-                    </span>
-                    <span className="block truncate text-[10px] text-slate-500 dark:text-neutral-400">
-                      {s.area}
-                    </span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              setCityPickerTarget('to');
+              setCitySearchQuery('');
+              setShowCityPickerModal(true);
+            }}
+            aria-label="Open Punjab destination cities list"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-neutral-800 text-[#B6FF1A] hover:bg-neutral-700 cursor-pointer"
+          >
+            <Plus className="h-5 w-5" strokeWidth={2.5} />
+          </button>
         </div>
 
-        {/* City Selection Grid */}
-        <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto pr-1">
-          {INTERCITY_HUB_CITIES.map((cityName) => {
-            const active = selectedCities.includes(cityName);
-            return (
-              <button
-                key={cityName}
-                type="button"
-                onClick={() => {
-                  setShowAllPakistan(false);
-                  toggleCity(cityName);
-                }}
-                className={`inline-flex min-h-[30px] items-center gap-1 rounded-xl border px-2.5 text-[11px] font-semibold transition-colors cursor-pointer ${
-                  active
-                    ? 'border-[#01411C] bg-[#01411C] text-white dark:border-[#A7F432] dark:bg-[#A7F432] dark:text-slate-950'
-                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-900 hover:bg-white dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:border-neutral-500 dark:hover:text-white'
-                }`}
-              >
-                {active && <Check className="h-3 w-3" strokeWidth={3} />}
-                {cityName}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Search bar inside routes */}
-        <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-800">
-          <Search className="h-4 w-4 shrink-0 text-slate-400 dark:text-neutral-500" />
+        {/* When Field */}
+        <div className="flex items-center gap-3 rounded-xl border border-neutral-700/80 bg-[#222521] px-3.5 py-3">
+          <Calendar className="h-5 w-5 shrink-0 text-neutral-400" /><button type="button" onClick={() => setDepartureDate(new Date().toISOString().slice(0, 10))} className="rounded-lg bg-[#CCFF00] px-2.5 py-1 text-xs font-extrabold text-slate-950">Today</button>
           <input
-            type="text"
-            value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            placeholder="Route ya passenger name search karein…"
-            className="w-full bg-transparent text-xs text-slate-900 outline-none placeholder:text-slate-400 dark:text-white dark:placeholder:text-neutral-500"
+            type="date" value={departureDate}
+            onChange={(e) => setDepartureDate(e.target.value)}
+            placeholder="When (e.g. As soon as possible / Date)"
+            className="w-full bg-transparent text-xs font-semibold text-white outline-none placeholder:text-neutral-500"
           />
         </div>
       </div>
 
-      {/* Intercity Cancellation Warning Banner */}
-      <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-900 space-y-1 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200">
-        <div className="font-bold flex items-center justify-between">
-          <span>⚠️ City to City Driver Cancellation Warning</span>
-          <span className="text-[10px] bg-amber-200 px-1.5 py-0.5 rounded text-amber-900">Rs. 200 Penalty</span>
+      {/* Notify me about new requests toggle */}
+      <div className="flex items-center justify-between rounded-2xl border border-neutral-800 bg-[#1A1D1A] px-4 py-3.5">
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-bold text-white">Notify me about new requests</span>
+          <HelpCircle className="h-4 w-4 text-neutral-400" />
         </div>
-        <p className="text-[11px]">
-          City-to-city sawari accept karne ke baad be-waja cancel karne par <strong>Rs. 200 jurmana (penalty)</strong> wallet se deduct hoga aur account temporary restrict ho sakta hai.
-        </p>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={notifyNewRequests}
+          onClick={() => {
+            setNotifyNewRequests((v) => !v);
+            onNotify(!notifyNewRequests ? 'Live notifications enabled for new intercity requests' : 'Live notifications paused');
+          }}
+          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+            notifyNewRequests ? 'bg-[#B6FF1A]' : 'bg-neutral-700'
+          }`}
+        >
+          <span
+            className={`inline-block h-4 w-4 transform rounded-full bg-slate-950 transition-transform ${
+              notifyNewRequests ? 'translate-x-6' : 'translate-x-1'
+            }`}
+          />
+        </button>
       </div>
 
-      {/* Matching Intercity Rides */}
-      <div className="flex items-center justify-between px-0.5">
-        <h4 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-          Available Sawariyan ({filteredLeads.length})
-        </h4>
-        <span className="truncate max-w-[180px] text-[11px] font-medium text-slate-500 dark:text-neutral-400">
-          {showAllPakistan ? 'All Punjab Routes' : selectedCities.join(', ')}
-        </span>
+      {/* accepted orders · ${packageSecondsLeft > 0 ? String(Math.floor(packageSecondsLeft / 3600)).padStart(2, '0') + ':' + String(Math.floor((packageSecondsLeft % 3600) / 60)).padStart(2, '0') + ':' + String(packageSecondsLeft % 60).padStart(2, '0') : '24:00:00'} / Get Access Card with Rs. 650 / 24 Hours / 10 Orders payment option */}
+      <div className="flex items-center justify-between rounded-2xl border border-neutral-800 bg-[#1A1D1A] px-4 py-3.5 shadow-md">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-neutral-800 text-[#B6FF1A]">
+            <Users className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <div className="text-sm font-bold text-white truncate">
+              {packageActive ? `${ridesRemaining} orders remaining (24h)` : `${acceptedOrdersCount} accepted orders · ${packageSecondsLeft > 0 ? String(Math.floor(packageSecondsLeft / 3600)).padStart(2, '0') + ':' + String(Math.floor((packageSecondsLeft % 3600) / 60)).padStart(2, '0') + ':' + String(packageSecondsLeft % 60).padStart(2, '0') : '24:00:00'}`}
+            </div>
+            <div className="text-[11px] text-neutral-400 truncate">
+              {packageActive ? 'Rs. 650 Punjab Pass Active · ' + String(Math.floor(packageSecondsLeft / 3600)).padStart(2, '0') + ':' + String(Math.floor((packageSecondsLeft % 3600) / 60)).padStart(2, '0') + ':' + String(packageSecondsLeft % 60).padStart(2, '0') : 'Rs. 650 company fee · 8 orders · 24 hours · Easypaisa / JazzCash / Driver Wallet se cut · 24 hours'}
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowPaymentModal(true)}
+          className="rounded-xl bg-rose-500 px-4 py-2 font-display text-xs font-bold text-white transition-colors hover:bg-rose-600 cursor-pointer shrink-0 whitespace-nowrap"
+        >
+          {packageActive ? 'Extend Pass' : 'Get access'}
+        </button>
       </div>
 
-      {filteredLeads.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-8 text-center dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100">
-          <p className="text-sm font-semibold text-slate-800 dark:text-white">
-            Abhi koi live City to City ride request maujood nahi hai
-          </p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-neutral-400">
-            Jab real passenger booking karega to yahan khud-ba-khud show ho jayegi.
-          </p>
+      {/* Available Intercity Requests List */}
+      <div className="space-y-3 pt-2">
+        <div className="text-xs font-extrabold uppercase tracking-wider text-neutral-400">
+          Available Intercity Leads ({filteredLeads.length})
         </div>
-      ) : (
-        <div className="space-y-3">
-          {filteredLeads.map((lead) => {
+
+        {filteredLeads.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-neutral-800 bg-[#1A1D1A] p-8 text-center text-neutral-400 text-xs">
+            No intercity requests match your route filters right now.
+          </div>
+        ) : (
+          filteredLeads.map((lead) => {
             const isClaimed = claimedIds.includes(lead.id);
             return (
               <article
                 key={lead.id}
-                className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100"
+                className="rounded-2xl border border-neutral-800 bg-[#1A1D1A] p-4 space-y-3 shadow-md"
               >
+                {/* Header Fare & Tags */}
                 <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-neutral-400">
-                      <span className="font-semibold text-slate-900 dark:text-white">{lead.riderName}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="inline-flex items-center gap-0.5 text-slate-700 dark:text-neutral-300">
-                        <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-                        {lead.riderRating}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span className="inline-flex items-center gap-0.5">
-                        <Users className="h-3 w-3" />
-                        {lead.passengers}
+                  <div>
+                    <div className="font-mono text-xl font-extrabold text-white">
+                      {formatINR(lead.offeredFare)}{' '}
+                      <span className="text-xs font-normal text-neutral-400">
+                        for {lead.passengers} passenger{lead.passengers === 1 ? '' : 's'}
                       </span>
                     </div>
-                    <div className="mt-1 font-display text-sm font-extrabold text-slate-900 dark:text-white">
-                      {lead.fromCity} → {lead.toCity}
-                    </div>
-                    <div className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500 dark:text-neutral-400">
-                      {lead.distanceKm} km · {lead.departureTime} ·{' '}
-                      <span className="font-sans font-semibold text-slate-700 dark:text-neutral-300">
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-md bg-[#B6FF1A]/15 px-2 py-0.5 text-[10px] font-bold text-[#B6FF1A]">
+                        {lead.rideType}
+                      </span>
+                      <span className="rounded-md bg-neutral-800 px-2 py-0.5 text-[10px] font-semibold text-neutral-300">
+                        Private ride
+                      </span>
+                      <span className="rounded-md bg-neutral-800 px-2 py-0.5 text-[10px] font-semibold text-neutral-300">
                         {formatDriverPaymentLabel(lead.paymentMethod)}
                       </span>
                     </div>
-                    {lead.note && (
-                      <p className="mt-1 text-xs text-slate-500 dark:text-neutral-400">“{lead.note}”</p>
-                    )}
                   </div>
-                  <div className="text-right shrink-0">
-                    <div className="font-mono text-base font-bold tabular-nums text-slate-900 dark:text-white">
-                      {formatINR(lead.offeredFare)}
-                    </div>
-                    <div className="text-[10px] text-slate-500 dark:text-neutral-400">Offer</div>
-                    {autoDeductCommission && (
-                      <div className="mt-0.5 font-mono text-[10px] font-semibold text-amber-700 dark:text-amber-400">
-                        Fee: -{formatINR(Math.round((lead.offeredFare * commissionPct) / 100))}
-                      </div>
-                    )}
+                  <div className="text-right">
+                    <span className="text-[10px] font-medium text-neutral-400">
+                      {lead.distanceKm} km trip
+                    </span>
                   </div>
                 </div>
 
-                {isClaimed ? (
-                  <div className="rounded-xl bg-[#ECFCCB] px-3 py-2 text-center text-xs font-bold text-emerald-900 dark:bg-emerald-950/70 dark:text-emerald-200">
-                    Sawari Accepted · Contact ready for {lead.fromCity} pickup
+                {/* Departure Time */}
+                <div className="text-xs font-semibold text-neutral-200">
+                  {lead.departureTime}
+                </div>
+
+                {/* Origin (A) & Destination (B) */}
+                <div className="space-y-2 rounded-xl bg-[#222521] p-3 text-xs">
+                  <div className="flex items-start gap-2.5">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-blue-600 font-bold text-[10px] text-white">
+                      A
+                    </span>
+                    <span className="leading-snug text-white font-medium">{lead.fromCity}</span>
                   </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => handleClaimLead(lead)}
-                    className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#A7F432] px-4 text-xs font-bold text-slate-900 transition-colors hover:bg-[#95E31F] cursor-pointer"
-                  >
-                    <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
-                    Sawari Accept Karein · {formatINR(lead.offeredFare)}
-                  </button>
-                )}
+                  <div className="flex items-start gap-2.5">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-emerald-600 font-bold text-[10px] text-white">
+                      B
+                    </span>
+                    <span className="leading-snug text-white font-medium">{lead.toCity}</span>
+                  </div>
+                </div>
+
+                {/* Footer: Rider info + Call button / Accept button */}
+                <div className="flex items-center justify-between border-t border-neutral-800 pt-3">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-neutral-800 text-neutral-300">
+                      <MapPin className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <div className="text-xs font-bold text-white">{lead.riderName}</div>
+                      <div className="flex items-center gap-1 text-[10px] text-neutral-400">
+                        <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                        <span>{lead.riderRating}</span>
+                        <span>·</span>
+                        <span>{lead.ordersCount} orders</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <a
+                      href={`tel:${lead.riderPhone.replace(/\s+/g, '')}`}
+                      aria-label="Call passenger"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-white transition-colors hover:bg-emerald-500 cursor-pointer"
+                      title={`Call ${lead.riderName}: ${lead.riderPhone}`}
+                    >
+                      <PhoneCall className="h-4 w-4" />
+                    </a>
+
+                    {isClaimed ? (
+                      <span className="rounded-xl bg-[#B6FF1A] px-3 py-2 text-xs font-bold text-slate-950">
+                        Accepted
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleClaimLead(lead)}
+                        className="inline-flex items-center gap-1 rounded-xl bg-[#B6FF1A] px-4 py-2 font-display text-xs font-extrabold text-slate-950 transition-colors hover:bg-[#A5EC10] cursor-pointer"
+                      >
+                        <span>Accept Order · ⏱ 05:00</span>
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
               </article>
             );
-          })}
+          })
+        )}
+      </div>
+
+      {/* Punjab City Picker Modal (triggered by Plus button) */}
+      {showCityPickerModal && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4">
+          <div className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl border border-neutral-800 bg-[#1A1D1A] p-5 text-white shadow-2xl space-y-4 max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
+              <h3 className="font-display text-base font-extrabold text-white">
+                Select {cityPickerTarget === 'from' ? 'Origin (A)' : 'Destination (B)'} City (Suba Punjab)
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowCityPickerModal(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-neutral-800 text-neutral-400 hover:text-white cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="relative">
+              <input
+                type="text"
+                value={citySearchQuery}
+                onChange={(e) => setCitySearchQuery(e.target.value)}
+                placeholder="Search Punjab city..."
+                className="h-10 w-full rounded-xl border border-neutral-700 bg-neutral-900 px-3 text-xs text-white outline-none focus:border-[#B6FF1A]"
+              />
+            </div>
+
+            <div className="panel-scroll flex-1 overflow-y-auto space-y-1 pr-1">
+              {filteredPunjabCities.map((cityName) => (
+                <button
+                  key={cityName}
+                  type="button"
+                  onClick={() => {
+                    if (cityPickerTarget === 'from') {
+                      setFromCity(cityName);
+                    } else {
+                      setToCity(cityName);
+                    }
+                    setShowCityPickerModal(false);
+                    onNotify(`Selected: ${cityName}`);
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold text-neutral-200 transition-colors hover:bg-neutral-800 hover:text-white cursor-pointer"
+                >
+                  <span>{cityName}</span>
+                  <Check className="h-4 w-4 text-[#B6FF1A] opacity-0 hover:opacity-100" />
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Rs. 650 / 24 Hours / 10 Orders Payment Modal */}
+      {showPaymentModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-2xl border border-neutral-800 bg-[#1A1D1A] p-6 text-white shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
+              <h3 className="font-display text-base font-extrabold text-white">
+                City to City Access Pass
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowPaymentModal(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-neutral-800 text-neutral-400 hover:text-white cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="rounded-xl bg-[#222521] p-3.5 space-y-2">
+                <div className="flex items-center justify-between font-bold text-white">
+                  <span>Punjab Intercity Pass</span>
+                  <span className="font-mono text-base text-[#B6FF1A]">Rs. 650</span>
+                </div>
+                <p className="text-neutral-300">
+                  • 8 Intercity Orders<br />
+                  • 24 Hours Validity<br />
+                  • Unlimited route lead access across Suba Punjab
+                </p>
+              </div>
+
+              <div className="space-y-2 pt-1">
+                <span className="font-bold text-white">Select Payment Method</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handlePurchasePass}
+                    className="flex min-h-[44px] items-center justify-center rounded-xl bg-[#B6FF1A] px-3 font-bold text-slate-950 transition-colors hover:bg-[#A5EC10] cursor-pointer"
+                  >
+                    Easypaisa (Rs. 650)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePurchasePass}
+                    className="flex min-h-[44px] items-center justify-center rounded-xl bg-[#B6FF1A] px-3 font-bold text-slate-950 transition-colors hover:bg-[#A5EC10] cursor-pointer"
+                  >
+                    JazzCash (Rs. 650)</button><button type="button" onClick={handlePurchasePass} className="flex min-h-[44px] items-center justify-center rounded-xl bg-white px-3 font-bold text-slate-950">Driver Wallet (Rs. 650)
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

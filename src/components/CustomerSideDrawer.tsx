@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';import SafetyPanel from './SafetyPanel';
 import {
   Ambulance,
   Banknote,
@@ -79,7 +79,7 @@ export function CustomerSideDrawer({
   onSignOut,
   onNotify,
 }: CustomerSideDrawerProps) {
-  const [sosOpen, setSosOpen] = useState(false);
+  const [safetyOpen, setSafetyOpen] = useState(false);
   const [tierOpen, setTierOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
 
@@ -552,24 +552,24 @@ export function CustomerSideDrawer({
             <div className="pt-1">
               <button
                 type="button"
-                onClick={() => setSosOpen((v) => !v)}
-                aria-expanded={sosOpen}
+                onClick={() => setSafetyOpen((v) => !v)}
+                aria-expanded={safetyOpen}
                 className="flex min-h-[50px] w-full items-center justify-between gap-3 rounded-xl px-3 text-sm font-bold text-red-700 transition-colors hover:bg-red-50 cursor-pointer"
               >
                 <span className="flex items-center gap-3 whitespace-nowrap">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-red-600 text-white">
                     <ShieldAlert className="h-4.5 w-4.5" strokeWidth={2.4} />
                   </span>
-                  <span>SOS / SMS Emergency</span>
+                  <span>Safety</span>
                 </span>
                 <ChevronDown
                   className={`h-4 w-4 shrink-0 text-red-500 transition-transform ${
-                    sosOpen ? 'rotate-180' : ''
+                    safetyOpen ? 'rotate-180' : ''
                   }`}
                 />
               </button>
 
-              {sosOpen && (
+              <SafetyPanel open={safetyOpen} onClose={() => setSafetyOpen(false)} onNotify={onNotify} role="Customer" />{false && (
                 <div className="mt-1.5 ml-3 mr-1 space-y-1.5 border-l border-red-200 pl-3">
                   {emergencyServices.map(({ id, label, number, Icon, colorClass, href }) => (
                     <a
@@ -604,31 +604,19 @@ export function CustomerSideDrawer({
           </div>
         </nav>
 
-        {/* App Name & Tafseel Badge */}
+        {/* App Brand Footer */}
         <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#0F172A] shadow-xs">
-                <img
-                  src="/assets/aistudio/Screenshot_2026-12-22-17-06-02-14_ae33c6f1cf6771e633bcb779de95c7e0_19cbf66b.jpg"
-                  alt="Arifwala PK"
-                  className="h-full w-full scale-110 object-cover"
-                />
-              </span>
-              <span className="font-display text-xs font-extrabold text-slate-900">
-                Arifwala PK
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                onOpenTafseel();
-                onClose();
-              }}
-              className="rounded-lg bg-emerald-100 px-2 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-200 cursor-pointer"
-            >
-              Tafseel
-            </button>
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#0F172A] shadow-xs">
+              <img
+                src="/assets/aistudio/Screenshot_2026-12-22-17-06-02-14_ae33c6f1cf6771e633bcb779de95c7e0_19cbf66b.jpg"
+                alt="Arifwala PK"
+                className="h-full w-full scale-110 object-cover"
+              />
+            </span>
+            <span className="font-display text-xs font-extrabold text-slate-900">
+              Arifwala PK
+            </span>
           </div>
         </div>
 

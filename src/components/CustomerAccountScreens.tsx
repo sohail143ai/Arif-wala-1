@@ -10,10 +10,10 @@ import {
   Globe2,
   Headphones,
   LogOut,
+  MessageCircle,
   Moon,
   PhoneCall,
   Plus,
-  Send,
   ShieldAlert,
   ShieldCheck,
   Smartphone,
@@ -86,7 +86,7 @@ const FAQS = [
   },
   {
     q: 'Emergency mein kya karna chahiye?',
-    a: 'Side menu mein SOS / SMS Emergency ya ride ke dauran Safety button dabakar Rescue 1122, Police 15, ya Fire Brigade 16 se rabta karein.',
+    a: 'Side menu mein Safety ya ride ke dauran Safety button dabakar Rescue 1122, Police 15, ya Fire Brigade 16 se rabta karein.',
   },
 ];
 
@@ -131,7 +131,6 @@ export function CustomerAccountScreens({
   const [newPlaceArea, setNewPlaceArea] = useState('');
 
   const [openFaq, setOpenFaq] = useState<number | null>(0);
-  const [supportMsg, setSupportMsg] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const handleSaveProfile = () => {
@@ -229,7 +228,7 @@ export function CustomerAccountScreens({
               { id: 'saved_places' as AccountScreenTab, label: 'Saved places', sub: `${savedPlaces.length} saved`, Icon: Bookmark },
               { id: 'notifications' as AccountScreenTab, label: 'Notifications', sub: 'Ride alerts, offers & sound', Icon: Bell },
               { id: 'privacy' as AccountScreenTab, label: 'Privacy & account', sub: 'Policy, terms, delete account', Icon: ShieldCheck },
-              { id: 'help' as AccountScreenTab, label: 'Help & support', sub: 'FAQ, message & call', Icon: Headphones },
+              { id: 'help' as AccountScreenTab, label: 'Help & support', sub: 'FAQ, WhatsApp & call', Icon: Headphones },
             ].map(({ id, label, sub, Icon }) => (
               <button
                 key={id}
@@ -322,20 +321,11 @@ export function CustomerAccountScreens({
             Log out
           </button>
 
-          {/* App Name & Tafseel Badge */}
+          {/* App Brand Version */}
           <div className="flex flex-col items-center justify-center pt-2 pb-1 text-center">
             <span className="font-display text-xs font-extrabold text-slate-900 dark:text-white">
               Arifwala PK
             </span>
-            {onOpenTafseel && (
-              <button
-                type="button"
-                onClick={onOpenTafseel}
-                className="mt-1 text-xs font-bold text-emerald-600 underline hover:text-emerald-800 dark:text-emerald-400 cursor-pointer"
-              >
-                App Ki Puri Tafseel Dekhein
-              </button>
-            )}
             <span className="mt-0.5 text-[10px] text-slate-400 dark:text-neutral-500">
               Version 2.4.0 · Punjab Province Service
             </span>
@@ -652,20 +642,50 @@ export function CustomerAccountScreens({
               </div>
             </div>
           )}
-
-          <button
-            type="button"
-            onClick={onLogOut}
-            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white cursor-pointer"
-          >
-            <LogOut className="h-4 w-4" />
-            Log out
-          </button>
         </div>
       )}
 
       {tab === 'help' && (
         <div className="space-y-3">
+          {/* Direct WhatsApp Customer Care Card */}
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-4 space-y-2.5 dark:border-emerald-900/60 dark:bg-emerald-950/40">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#25D366] text-white shadow-sm">
+                <MessageCircle className="h-5 w-5" strokeWidth={2.4} />
+              </div>
+              <div className="min-w-0">
+                <div className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
+                  WhatsApp Customer Care
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-neutral-300">
+                  Booking ya ride help ke liye seedha WhatsApp par rabta karein
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <a
+                href={`https://wa.me/923001234567?text=${encodeURIComponent(
+                  `Assalam-o-Alaikum Arifwala PK Customer Care! Mujhe madad chahiye. Name: ${
+                    profile.fullName || 'Customer'
+                  }, Phone: ${profile.phone || 'N/A'}`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 text-xs font-extrabold text-white shadow-sm transition-colors hover:bg-[#1ebe5d]"
+              >
+                <MessageCircle className="h-4 w-4" strokeWidth={2.4} />
+                Chat on WhatsApp Support
+              </a>
+              <a
+                href="tel:+923001234567"
+                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+              >
+                <PhoneCall className="h-3.5 w-3.5 text-emerald-600" />
+                Call Support
+              </a>
+            </div>
+          </div>
+
           <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-900">
             {FAQS.map((f, idx) => (
               <div key={idx}>
@@ -688,38 +708,6 @@ export function CustomerAccountScreens({
                 )}
               </div>
             ))}
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5 dark:border-neutral-800 dark:bg-neutral-900">
-            <div className="text-xs font-bold text-slate-900 dark:text-white">Message Support</div>
-            <textarea
-              rows={3}
-              value={supportMsg}
-              onChange={(e) => setSupportMsg(e.target.value)}
-              placeholder="Apna masla ya sawaal likhein…"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs outline-none focus:border-slate-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
-            />
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  if (!supportMsg.trim()) return;
-                  setSupportMsg('');
-                  onNotify('Aapka paigham support team ko bhej diya gaya hai');
-                }}
-                className="flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#A7F432] text-xs font-bold text-slate-950 cursor-pointer"
-              >
-                <Send className="h-3.5 w-3.5" />
-                Send Message
-              </button>
-              <a
-                href="tel:1122"
-                className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
-              >
-                <PhoneCall className="h-3.5 w-3.5 text-emerald-600" />
-                Call Support
-              </a>
-            </div>
           </div>
         </div>
       )}

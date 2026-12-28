@@ -21,14 +21,14 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'Arifwala PK',
-          short_name: 'Arifwala PK',
+          name: 'Arif Wala PK',
+          short_name: 'ArifWala PK',
           description:
-            'Arifwala PK — Poore Pakistan ke liye online ride hailing, motorway city-to-city safar aur cargo transport app. City Ride, Intercity aur Courier booking ek hi jagah.',
+            'Arif Wala PK — Poore Pakistan ke liye online ride hailing, motorway city-to-city safar aur cargo transport app. City Ride, Intercity aur Courier booking ek hi jagah.',
           start_url: '/',
           scope: '/',
           display: 'standalone',
-          orientation: 'portrait-primary',
+          orientation: 'portrait',
           background_color: '#0F172A',
           theme_color: '#0F172A',
           lang: 'en',
@@ -58,7 +58,7 @@ export default defineConfig(() => {
             {
               name: 'City Ride',
               short_name: 'City Ride',
-              description: 'Book a city ride with Arifwala PK',
+              description: 'Book a city ride with Arif Wala PK',
               url: '/?section=ride',
               icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
             },
@@ -81,7 +81,30 @@ export default defineConfig(() => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+          skipWaiting: true,
+          clientsClaim: true,
+          navigateFallback: null,
           runtimeCaching: [
+            {
+              urlPattern: ({ request, url }) =>
+                request.method === 'GET' &&
+                request.mode === 'navigate' &&
+                url.origin === self.location.origin &&
+                !url.pathname.startsWith('/api/') &&
+                !url.pathname.startsWith('/__/'),
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'pages-cache',
+                networkTimeoutSeconds: 4,
+                expiration: {
+                  maxEntries: 20,
+                  maxAgeSeconds: 60 * 60 * 24 * 7,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',

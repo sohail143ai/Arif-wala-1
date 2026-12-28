@@ -19,7 +19,7 @@ export const FREIGHT_BANNER_URL = freightBannerImg;
 export const VEHICLE_OPTIONS: VehicleOption[] = [
   {
     id: 'mini',
-    name: 'Ride Mini',
+    name: 'Ride Economy',
     subtitle: 'Compact AC hatchback',
     seats: '4 seats',
     capacityLabel: 'Daily commute',
@@ -32,7 +32,7 @@ export const VEHICLE_OPTIONS: VehicleOption[] = [
   },
   {
     id: 'sedan',
-    name: 'Ride AC',
+    name: 'Ride Comfort',
     subtitle: 'Spacious sedan with boot',
     seats: '4 seats',
     capacityLabel: 'Airport & comfort',
@@ -429,7 +429,7 @@ export const CITIES: Record<CityConfig['id'], CityConfig> = {
 };
 
 export const WORLD_PRESETS: WorldRegionPreset[] = [
-  { id: 'pakistan', label: 'Suba Punjab', group: 'global', center: { lat: 31.1704, lng: 72.7097 }, zoom: 7 },
+  { id: 'pakistan', label: 'Arifwala, Pakistan', group: 'global', center: { lat: 30.2906, lng: 73.0657 }, zoom: 13 },
   { id: 'lahore', label: 'Lahore', group: 'pakistan', center: { lat: 31.5204, lng: 74.3587 }, zoom: 12, cityId: 'lahore' },
   { id: 'karachi', label: 'Karachi', group: 'pakistan', center: { lat: 24.8607, lng: 67.0011 }, zoom: 12, cityId: 'karachi' },
   { id: 'islamabad', label: 'Islamabad', group: 'pakistan', center: { lat: 33.6844, lng: 73.0479 }, zoom: 12, cityId: 'islamabad' },

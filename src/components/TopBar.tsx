@@ -1,6 +1,7 @@
-import { Info, Menu } from 'lucide-react';
+import { Menu, Settings } from 'lucide-react';
 import { AppSection, UserRole } from '../types/ride';
 import { PWAInstallButton } from './PWAInstallButton';
+import { ServerStatusBadge } from './ServerStatusBadge';
 
 interface TopBarProps {
   userRole: UserRole;
@@ -9,6 +10,8 @@ interface TopBarProps {
   onOpenDrawer: () => void;
   onPrimaryAction: () => void;
   onOpenTafseel?: () => void;
+  onOpenDriverSettings?: () => void;
+  driverDocsIncomplete?: boolean;
   hasActiveRide: boolean;
   isDriverOnline: boolean;
 }
@@ -29,19 +32,95 @@ export function TopBar({
   onOpenDrawer,
   onPrimaryAction,
   onOpenTafseel,
+  onOpenDriverSettings,
+  driverDocsIncomplete = false,
   hasActiveRide,
   isDriverOnline,
 }: TopBarProps) {
   const isDriverMode = userRole === 'driver';
 
+  if (isDriverMode) {
+    return (
+      <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-3 border-b border-neutral-800/80 bg-[#161816]/95 px-3 text-white backdrop-blur-md lg:h-16 lg:px-5">
+        {/* Left: Hamburger menu + Brand on desktop */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenDrawer}
+            aria-label="Open driver menu and settings"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white transition-colors hover:bg-white/10 active:scale-[0.97] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B6FF1A]"
+          >
+            <Menu className="h-5 w-5" strokeWidth={2.2} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectSection('driver')}
+            className="hidden sm:flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#B6FF1A]"
+          >
+            <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg bg-[#0F172A] ring-1 ring-white/15">
+              <img
+                src="/assets/aistudio/Screenshot_2026-12-22-17-06-02-14_ae33c6f1cf6771e633bcb779de95c7e0_19cbf66b.jpg"
+                alt="Arifwala PK logo"
+                className="h-full w-full scale-110 object-cover"
+              />
+            </span>
+            <span className="font-display text-sm font-extrabold tracking-tight text-white">
+              Arifwala <span className="text-[#B6FF1A]">PK</span>
+            </span>
+          </button>
+        </div>
+
+        {/* Center: Screenshot-style dark pill track with sliding Online / Offline lime capsule */}
+        <button
+          type="button"
+          role="switch"
+          aria-checked={isDriverOnline}
+          onClick={onPrimaryAction}
+          aria-label={isDriverOnline ? 'Switch driver radar offline' : 'Switch driver radar online'}
+          className="relative inline-flex h-11 min-w-[196px] items-center rounded-full bg-[#262924] p-1 ring-1 ring-white/10 transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B6FF1A]"
+        >
+          <span
+            className={`flex h-9 flex-1 items-center justify-center rounded-full px-3 text-xs font-bold transition-all whitespace-nowrap ${
+              !isDriverOnline
+                ? 'bg-neutral-700 text-white shadow-sm'
+                : 'text-transparent select-none'
+            }`}
+          >
+            Offline
+          </span>
+          <span
+            className={`flex h-9 flex-1 items-center justify-center rounded-full px-4 text-xs font-extrabold transition-all whitespace-nowrap ${
+              isDriverOnline
+                ? 'bg-[#B6FF1A] text-slate-950 shadow-sm'
+                : 'text-neutral-400'
+            }`}
+          >
+            Online
+          </span>
+        </button>
+
+        {/* Right: Live status + compact PWA install + Settings gear */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="hidden md:block">
+            <ServerStatusBadge darkSurface compact />
+          </div>
+          <div className="hidden sm:block">
+            <PWAInstallButton compact />
+          </div>
+          </div>
+      </header>
+    );
+  }
+
   return (
     <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-3 backdrop-blur-md transition-colors dark:border-neutral-800 dark:bg-neutral-950/95 lg:h-16 lg:px-5">
-      {/* Zone 1: Side-drawer hamburger trigger + single-line brand wordmark + App Tafseel */}
+      {/* Zone 1: Side-drawer hamburger trigger + single-line brand wordmark */}
       <div className="flex items-center gap-2 shrink-0">
         <button
           type="button"
           onClick={onOpenDrawer}
-          aria-label={isDriverMode ? 'Open driver menu and settings' : 'Open menu and settings'}
+          aria-label="Open menu and settings"
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-800 transition-colors hover:bg-slate-100 active:scale-[0.97] dark:text-neutral-100 dark:hover:bg-neutral-800 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
         >
           <Menu className="h-5 w-5" strokeWidth={2.2} />
@@ -49,7 +128,7 @@ export function TopBar({
 
         <button
           type="button"
-          onClick={() => onSelectSection(isDriverMode ? 'driver' : 'ride')}
+          onClick={() => onSelectSection('ride')}
           className="flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-900"
         >
           <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl bg-[#0F172A] shadow-sm ring-1 ring-slate-200 dark:ring-neutral-800">
@@ -63,75 +142,29 @@ export function TopBar({
             Arifwala <span className="text-[#01411C] dark:text-[#A7F432]">PK</span>
           </span>
         </button>
-
-        {onOpenTafseel && (
-          <button
-            type="button"
-            onClick={onOpenTafseel}
-            className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-300 cursor-pointer"
-            title="App Ki Puri Tafseel (About & Features)"
-          >
-            <Info className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-            <span>App Tafseel</span>
-          </button>
-        )}
       </div>
 
-      {/* Zone 2: Centered Android-style Online/Offline toggle in Driver Mode, or quiet title */}
-      {isDriverMode ? (
-        <button
-          type="button"
-          role="switch"
-          aria-checked={isDriverOnline}
-          onClick={onPrimaryAction}
-          aria-label={isDriverOnline ? 'Switch offline' : 'Switch online'}
-          className={`inline-flex min-h-[40px] items-center gap-0.5 rounded-full border p-1 transition-colors cursor-pointer shrink-0 ${
-            isDriverOnline
-              ? 'border-[#8BD61D] bg-[#A7F432]'
-              : 'border-slate-300 bg-slate-100 dark:border-neutral-700 dark:bg-neutral-900'
-          }`}
-        >
-          <span
-            className={`inline-flex min-h-[30px] items-center rounded-full px-3 text-xs font-extrabold transition-colors whitespace-nowrap ${
-              !isDriverOnline ? 'bg-slate-900 text-white shadow-sm dark:bg-neutral-700' : 'text-slate-800/70'
-            }`}
-          >
-            Offline
-          </span>
-          <span
-            className={`inline-flex min-h-[30px] items-center rounded-full px-3 text-xs font-extrabold transition-colors whitespace-nowrap ${
-              isDriverOnline ? 'bg-slate-900 text-[#A7F432] shadow-sm' : 'text-slate-500 dark:text-neutral-400'
-            }`}
-          >
-            Online
-          </span>
-        </button>
-      ) : (
-        <div className="hidden text-sm font-semibold text-slate-700 dark:text-neutral-200 sm:block whitespace-nowrap">
+      {/* Zone 2: Live Server Status & Title */}
+      <div className="hidden items-center gap-2.5 sm:flex whitespace-nowrap">
+        <span className="text-sm font-semibold text-slate-700 dark:text-neutral-200">
           {SECTION_TITLES[activeSection]}
-        </div>
-      )}
+        </span>
+        <ServerStatusBadge compact />
+      </div>
 
-      {/* Zone 3: Single contextual action */}
-      <div className="flex items-center gap-2 shrink-0">
+      {/* Zone 3: Live badge on mobile + compact Install App + Active Ride shortcut when active */}
+      <div className="flex items-center gap-1.5 shrink-0">
+        <div className="sm:hidden">
+          <ServerStatusBadge compact />
+        </div>
         <PWAInstallButton compact />
-        {!isDriverMode && hasActiveRide ? (
+        {hasActiveRide && (
           <button
             type="button"
             onClick={onPrimaryAction}
             className="min-h-[40px] rounded-xl bg-[#A7F432] px-4 py-2 text-xs font-bold text-slate-900 transition-colors hover:bg-[#95E31F] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 lg:text-sm"
           >
             View Active Ride
-          </button>
-        ) : isDriverMode ? (
-          <span className="hidden w-11 sm:block" aria-hidden="true" />
-        ) : (
-          <button
-            type="button"
-            onClick={onOpenDrawer}
-            className="min-h-[40px] rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 sm:hidden"
-          >
-            {SECTION_TITLES[activeSection]}
           </button>
         )}
       </div>

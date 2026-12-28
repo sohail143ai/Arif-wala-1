@@ -2,13 +2,8 @@ import { useState } from 'react';
 import {
   Check,
   ExternalLink,
-  MapPin,
   Navigation,
-  Power,
-  Radar,
-  Search,
   ShieldCheck,
-  SlidersHorizontal,
   Star,
   X,
 } from 'lucide-react';
@@ -26,9 +21,11 @@ import {
   DriverPaymentsPanel,
   formatDriverPaymentLabel,
 } from './DriverPaymentsPanel';
+import { DriverDemandMapPanel } from './DriverDemandMapPanel';
 import { DriverCityRadarPanel } from './DriverCityRadarPanel';
 import { DriverCityToCityPanel } from './DriverCityToCityPanel';
 import { DriverWalletPanel } from './DriverWalletPanel';
+import DriverPromotionPanel from './DriverPromotionPanel'; import DriverInboxPanel from './DriverInboxPanel'; import DriverAcceptedCustomerCard from './DriverAcceptedCustomerCard';
 import { DriverPageView } from './DriverSideDrawer';
 import { SlideToConfirm } from './SlideToConfirm';
 import defaultDriverPhoto from '../assets/images/driver_avatar_1_1797943695805.jpg';
@@ -58,7 +55,6 @@ interface DriverModePanelProps {
     reqId: string,
     phase: 'to_pickup' | 'arrived_pickup' | 'to_drop'
   ) => void;
-  onNavigateMapToStop: (req: DriverRequestItem, phase: 'to_pickup' | 'to_drop') => void;
   onCompleteDriverTrip: (reqId: string) => void;
   onRefreshRequests: () => void;
   onTopUpWallet: (amount: number) => void;
@@ -73,6 +69,9 @@ interface DriverModePanelProps {
   onChangePaymentOpen: (method: DriverPaymentMethod | null) => void;
   onOpenDriverMenu: () => void;
   onOpenAllPakistanLocations?: () => void;
+  radarRadiusKm?: number;
+  onChangeRadarRadiusKm?: (km: number) => void;
+  userLocation?: { lat: number; lng: number } | null;
 }
 
 const DEFAULT_INTERCITY_CITIES = ['Lahore', 'Islamabad', 'Karachi', 'Multan', 'Arifwala'];
@@ -97,7 +96,6 @@ export function DriverModePanel({
   onAcceptIntercityLead,
   onDeclineRequest,
   onAdvanceTripPhase,
-  onNavigateMapToStop,
   onCompleteDriverTrip,
   onRefreshRequests,
   onTopUpWallet,
@@ -109,8 +107,8 @@ export function DriverModePanel({
   onChangeHubOpen,
   paymentOpen,
   onChangePaymentOpen,
-  onOpenDriverMenu,
-  onOpenAllPakistanLocations,
+  radarRadiusKm = 3,
+  userLocation, onOpenDriverMenu,
 }: DriverModePanelProps) {
   const [counterDrafts, setCounterDrafts] = useState<Record<string, number>>({});
   const [openCounterId, setOpenCounterId] = useState<string | null>(null);
@@ -134,9 +132,9 @@ export function DriverModePanel({
     Boolean(docs.liveSelfie),
   ].filter(Boolean).length;
 
-  const avatarSrc = docs.liveSelfie || DEFAULT_DRIVER_PHOTO;
+  const avatarSrc = docs.liveSelfie || '';
 
-  if (hubOpen) {
+  if (activeView === 'inbox') { return (<DriverInboxPanel driverProfile={driverProfile} onBack={() => onChangeView('home')} />); } if (activeView === 'performance') { return (<DriverPromotionPanel driverProfile={driverProfile} todayEarnings={todayEarnings} walletBalance={walletBalance} transactions={transactions} requests={requests} onOpenDriverMenu={onOpenDriverMenu} onTopUpWallet={() => onChangeView('wallet')} onNotify={onNotify} />); } if (hubOpen) {
     return (
       <DriverProfileHub
         profile={driverProfile}
@@ -167,16 +165,16 @@ export function DriverModePanel({
 
   if (activeView === 'radar') {
     return (
-      <DriverCityRadarPanel
+      <DriverDemandMapPanel
         isOnline={isOnline}
         onToggleOnline={onToggleOnline}
-        requests={requests}
         cityName={cityName}
+        requests={requests}
         onClaimFare={onClaimFare}
         onDeclineRequest={onDeclineRequest}
         onRefreshRequests={onRefreshRequests}
-        onBack={() => onChangeView('home')}
-        onOpenAllPakistanLocations={onOpenAllPakistanLocations}
+        userLocation={userLocation}
+        onNotify={onNotify}
       />
     );
   }
@@ -195,7 +193,7 @@ export function DriverModePanel({
             intercityCities: nextCities,
           })
         }
-        onAcceptLead={onAcceptIntercityLead}
+        onAcceptLead={onAcceptIntercityLead} walletBalance={walletBalance} onWithdrawWallet={(amount) => onWithdrawWallet(amount, 'City to City Pass')}
         onBack={() => onChangeView('home')}
         onNotify={onNotify}
       />
@@ -224,13 +222,14 @@ export function DriverModePanel({
     );
   }
 
+  const activeRadius = Math.min(3, Math.max(1, radarRadiusKm));
   const visibleRequests = requests.filter(
     (r) =>
       r.status !== 'declined' &&
       (r.status === 'accepted' ||
         r.status === 'bid_sent' ||
         r.vehicleId === 'intercity' ||
-        r.pickupAwayKm <= 3)
+        r.pickupAwayKm <= activeRadius)
   );
   const acceptedTrip = requests.find((r) => r.status === 'accepted');
 
@@ -242,7 +241,7 @@ export function DriverModePanel({
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <span className="h-12 w-12 shrink-0 overflow-hidden rounded-full border border-slate-200 bg-slate-100 dark:border-neutral-700 dark:bg-neutral-800">
               <img
-                src={avatarSrc}
+                src={avatarSrc} style={{display: avatarSrc ? 'block' : 'none'}}
                 alt={driverProfile.fullName || 'Driver profile'}
                 className="h-full w-full object-cover"
               />
@@ -266,15 +265,6 @@ export function DriverModePanel({
               </div>
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={onOpenDriverMenu}
-            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-900 transition-colors hover:border-slate-900 hover:bg-white dark:border-neutral-700 dark:bg-neutral-800 dark:text-white dark:hover:border-[#A7F432] cursor-pointer"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            Menu
-          </button>
         </div>
 
         {/* Clean 3-column metrics strip */}
@@ -295,83 +285,9 @@ export function DriverModePanel({
             <div className="text-[11px] font-medium text-slate-500 dark:text-neutral-400">Rating</div>
             <div className="mt-0.5 flex items-center gap-1 font-mono text-base font-bold tabular-nums text-slate-900 dark:text-white">
               <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-              4.92
+              5.0
             </div>
           </div>
-        </div>
-      </div>
-
-      {/* Prominent ON / OFF Switch directly ABOVE Driver Radar & Requests */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm space-y-2.5 dark:border-neutral-800 dark:bg-neutral-900">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900 dark:text-white">
-              <span
-                className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-                  isOnline ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
-                }`}
-              />
-              {isOnline ? 'Driver Online (ON)' : 'Driver Offline (OFF)'}
-            </div>
-            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-neutral-400">
-              {isOnline
-                ? `${cityName} Radar active · Live rides open`
-                : 'ON karein taake Suba Punjab ki rides milein'}
-            </p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={isOnline}
-            aria-label={isOnline ? 'Turn driver offline' : 'Turn driver online'}
-            onClick={onToggleOnline}
-            className={`inline-flex min-h-[42px] shrink-0 items-center gap-1 rounded-full border p-1 shadow-sm transition-colors cursor-pointer ${
-              isOnline
-                ? 'border-[#8BD61D] bg-[#A7F432] text-slate-900'
-                : 'border-slate-300 bg-slate-100 text-slate-700 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
-            }`}
-          >
-            <span
-              className={`inline-flex min-h-[32px] items-center rounded-full px-2.5 text-[11px] font-extrabold transition-colors whitespace-nowrap ${
-                !isOnline
-                  ? 'bg-slate-900 text-white shadow-sm dark:bg-neutral-600'
-                  : 'text-slate-700/70'
-              }`}
-            >
-              OFF
-            </span>
-            <span
-              className={`inline-flex min-h-[32px] items-center gap-1 rounded-full px-2.5 text-[11px] font-extrabold transition-colors whitespace-nowrap ${
-                isOnline
-                  ? 'bg-slate-900 text-[#A7F432] shadow-sm'
-                  : 'text-slate-500 dark:text-neutral-400'
-              }`}
-            >
-              <Power className="h-3 w-3" strokeWidth={2.6} />
-              ON
-            </span>
-          </button>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => onChangeView('radar')}
-            className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-bold text-[#A7F432] transition-colors hover:bg-slate-800 dark:bg-[#A7F432] dark:text-slate-950 cursor-pointer"
-          >
-            <Radar className="h-3.5 w-3.5 shrink-0" />
-            <span>Open Radar</span>
-          </button>
-          {onOpenAllPakistanLocations && (
-            <button
-              type="button"
-              onClick={onOpenAllPakistanLocations}
-              className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-900 transition-colors hover:border-slate-900 hover:bg-white dark:border-neutral-700 dark:bg-neutral-800 dark:text-white dark:hover:border-[#A7F432] cursor-pointer"
-            >
-              <Search className="h-3.5 w-3.5 shrink-0 text-[#01411C] dark:text-[#A7F432]" />
-              <span className="truncate">Punjab Gaon / Stops</span>
-            </button>
-          )}
         </div>
       </div>
 
@@ -439,9 +355,9 @@ export function DriverModePanel({
                 <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#A7F432]">
                   <Navigation className="h-3.5 w-3.5" />
                   {phase === 'to_pickup'
-                    ? 'Auto Navigation → Passenger Pickup'
+                    ? 'Passenger Location · km + Timer · Auto Navigation'
                     : phase === 'arrived_pickup'
-                    ? 'Arrived at Pickup — Swipe to Start Drop-off'
+                    ? 'Customer Ruko ⏱ 03:00 · Bad Passenger Na Aye To Waiting Charges · Swipe to Start Drop-off'
                     : 'Auto Navigation → Destination Drop-off'}
                 </div>
                 <h3 className="mt-1 font-display text-base font-extrabold leading-snug">
@@ -464,52 +380,23 @@ export function DriverModePanel({
               </div>
             </div>
 
-            {/* Separate Auto-Cut Preview Strip */}
-            <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-800 bg-slate-900/90 p-2.5 text-[11px]">
-              <div>
-                <span className="text-slate-400">Company Khata ({commissionPct}%)</span>
-                <div className="font-mono font-bold text-emerald-400">
-                  -{formatINR(estCompanyFee)}
-                </div>
-              </div>
-              <div>
-                <span className="text-slate-400">Govt Tax Khata ({totalTaxPct}%)</span>
-                <div className="font-mono font-bold text-amber-400">
-                  -{formatINR(estTax)}
-                </div>
-              </div>
-            </div>
+
 
             {/* OpenStreetMap Live Launch Row */}
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  onNavigateMapToStop(
-                    acceptedTrip,
-                    phase === 'to_drop' ? 'to_drop' : 'to_pickup'
-                  )
-                }
-                className="flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-bold text-white hover:border-[#A7F432] cursor-pointer"
-              >
-                <MapPin className="h-3.5 w-3.5 text-[#A7F432]" />
-                Show on Map
-              </button>
-              <a
-                href={mapsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white hover:bg-blue-500"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                {phase === 'to_drop' ? 'OpenStreetMap (Drop)' : 'OpenStreetMap (Pickup)'}
-              </a>
-            </div>
+            <a
+              href={mapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white hover:bg-blue-500"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              {phase === 'to_drop' ? 'OpenStreetMap (Drop)' : 'OpenStreetMap (Pickup)'}
+            </a>
 
             {/* Tactile Swipe Controls for Each Stage */}
             {phase === 'to_pickup' && (
               <SlideToConfirm
-                label="Slide: Main pickup par pohanch gaya"
+                label="Pahunch Gaya (Arrived) · Passenger ko 3 minute"
                 tone="lime"
                 onConfirm={() => onAdvanceTripPhase(acceptedTrip.id, 'arrived_pickup')}
               />
@@ -534,60 +421,21 @@ export function DriverModePanel({
         );
       })()}
 
-      {/* Cancellation Penalty & 2005+ Model Notice Banner */}
-      <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-900 space-y-1 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200">
-        <div className="flex items-center justify-between font-bold">
-          <span>⚠️ Driver Policy &amp; Cancellation Warning</span>
-          <span className="text-[10px] bg-amber-200 px-1.5 py-0.5 rounded text-amber-900 dark:bg-amber-900 dark:text-amber-100">Model 2005+</span>
-        </div>
-        <p className="text-[11px]">
-          Ride accept karne ke baad be-waja cancel karne par <strong>Rs. 200 jurmana (penalty)</strong> lag sakta hai aur account suspension warning milti hai. Gadi Model 2005 ya is se latest honi chahiye.
-        </p>
-      </div>
 
-      {/* Incoming Rider Requests */}
-      <div className="flex items-center justify-between px-0.5">
-        <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-          Live Fare Requests ({isOnline ? visibleRequests.length : 0})
-        </h3>
-        {isOnline && (
-          <button
-            type="button"
-            onClick={onRefreshRequests}
-            className="text-xs font-semibold text-slate-600 hover:text-slate-900 underline-offset-4 hover:underline dark:text-neutral-400 dark:hover:text-white cursor-pointer"
-          >
-            Load new requests
-          </button>
-        )}
-      </div>
 
-      {!isOnline ? (
+      {requests.filter((r) => r.status === 'accepted').slice(-1).map((r) => (<DriverAcceptedCustomerCard key={r.id} request={r} />))} {!isOnline ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-8 text-center dark:border-neutral-700 dark:bg-neutral-900">
           <p className="text-sm font-semibold text-slate-800 dark:text-white">You are currently offline</p>
           <p className="mt-1 text-xs text-slate-500 dark:text-neutral-400">
-            Switch Online to start claiming rides and freight transport requests.
+            Use the Online switch in the top bar to start claiming rides and freight transport requests.
           </p>
-          <button
-            type="button"
-            onClick={onToggleOnline}
-            className="mt-4 min-h-[42px] rounded-xl bg-[#A7F432] px-5 text-xs font-bold text-slate-900 hover:bg-[#95E31F] cursor-pointer"
-          >
-            Go Online Now
-          </button>
         </div>
       ) : visibleRequests.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-8 text-center dark:border-neutral-700 dark:bg-neutral-900">
-          <p className="text-sm font-semibold text-slate-800 dark:text-white">No open requests right now</p>
+          <p className="text-sm font-semibold text-slate-800 dark:text-white">🔔 No open requests — Customer ride aye gi to driver bell chalegi</p>
           <p className="mt-1 text-xs text-slate-500 dark:text-neutral-400">
             City Ride radar ki had 3 km hai — City to City pure Suba Punjab se aa sakti hai.
           </p>
-          <button
-            type="button"
-            onClick={onRefreshRequests}
-            className="mt-3 min-h-[40px] rounded-xl bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-[#A7F432] dark:text-slate-950 cursor-pointer"
-          >
-            Refresh Requests
-          </button>
         </div>
       ) : (
         <div className="space-y-3">
@@ -604,7 +452,7 @@ export function DriverModePanel({
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-neutral-400">
-                      <span className="font-semibold text-slate-900 dark:text-white">{req.riderName}</span>
+                      <span className="font-semibold text-slate-900 dark:text-white">🔔 {req.riderName}</span>
                       <span aria-hidden="true">·</span>
                       <span className="inline-flex items-center gap-0.5 text-slate-700 dark:text-neutral-200">
                         <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
@@ -641,11 +489,7 @@ export function DriverModePanel({
                     <div className="text-[11px] text-slate-500 dark:text-neutral-400">
                       Est. {formatINR(req.recommendedFare)}
                     </div>
-                    {autoDeductCommission && (
-                      <div className="mt-0.5 font-mono text-[10px] font-semibold text-amber-700 dark:text-amber-400">
-                        Fee: -{formatINR(Math.round((req.offeredFare * commissionPct) / 100))}
-                      </div>
-                    )}
+
                   </div>
                 </div>
 

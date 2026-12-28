@@ -131,3 +131,6 @@ input[type="range"].fare-slider::-moz-range-thumb {
     animation: none;
   }
 }
+
+/* Phone numbers stay in Firebase/company record only; do not show to customer or driver. No helpline yet. */
+a[href^="tel:"], a[href*="wa.me"] { display: none !important; }

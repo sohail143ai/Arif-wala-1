@@ -85,7 +85,7 @@ export function RidesAndWalletPanel({
 
       {subTab === 'rides' && (
         <div className="space-y-3">
-          {rides.length === 0 ? (
+          <p className="text-sm font-bold">Booking Rides: {rides.length} · Completed: {rides.filter((r) => r.status === 'completed').length} · Cancelled: {rides.filter((r) => r.status === 'cancelled').length}</p>{rides.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-8 text-center">
               <p className="text-sm font-semibold text-slate-800">No trips yet</p>
               <p className="mt-1 text-xs text-slate-500">
@@ -258,8 +258,8 @@ export function RidesAndWalletPanel({
             <div className="mt-2 font-mono text-3xl font-bold tabular-nums">
               {formatINR(walletBalance)}
             </div>
-            <div className="mt-4 flex gap-2">
-              {[500, 1000, 2500].map((amt) => (
+            <div className="mt-3 space-y-1.5"><div className="text-[11px] font-medium text-slate-300">Payment methods · Top up</div>{['Easypaisa','JazzCash','Bank transfer · All banks','Virtual credit card'].map((m) => (<div key={m} className="flex items-center justify-between rounded-xl border border-slate-700 px-3 py-2.5"><span className="text-sm font-semibold text-white">{m}</span><span className="text-xs font-bold text-[#A7F432]">Connect</span></div>))}</div><div className="mt-4 flex gap-2">
+              {[480, 960, 1440].map((amt) => (
                 <button
                   key={amt}
                   type="button"

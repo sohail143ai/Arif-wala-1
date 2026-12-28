@@ -3,6 +3,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
   AlertTriangle,
+  ChevronRight,
   Compass,
   Loader2,
   LocateFixed,
@@ -44,8 +45,8 @@ export type GeoWatchErrorCode =
   | 'timeout'
   | 'unsupported';
 
-const DEFAULT_PAKISTAN_CENTER = { lat: 30.3753, lng: 69.3451 };
-const DEFAULT_PAKISTAN_ZOOM = 5;
+const DEFAULT_PAKISTAN_CENTER = { lat: 30.297, lng: 73.065 };
+const DEFAULT_PAKISTAN_ZOOM = 12;
 
 interface WorldLeafletMapProps {
   presets: WorldRegionPreset[];
@@ -84,6 +85,8 @@ interface WorldLeafletMapProps {
   onLiveGpsFix?: (fix: LiveGpsFixPayload) => void;
   onLiveGpsError?: (code: GeoWatchErrorCode, message: string) => void;
   compact?: boolean;
+  showPickupOverlay?: boolean;
+  onPickupOverlayClick?: () => void;
   driverOffersCount?: number;
   closestOfferEtaMin?: number | null;
   onNearbyStatsChange?: (stats: {
@@ -142,6 +145,8 @@ export function WorldLeafletMap({
   onLiveGpsFix,
   onLiveGpsError,
   compact = false,
+  showPickupOverlay = false,
+  onPickupOverlayClick,
   driverOffersCount = 0,
   closestOfferEtaMin = null,
   onNearbyStatsChange,
@@ -238,7 +243,7 @@ export function WorldLeafletMap({
         timestamp: localGpsFix.timestamp,
       };
     }
-    return userLocationInfo;
+    return userLocationInfo && userLocationInfo.lat >= 23 && userLocationInfo.lat <= 37 && userLocationInfo.lng >= 61 && userLocationInfo.lng <= 78 ? userLocationInfo : null;
   }, [localGpsFix, userLocationInfo]);
 
   const stopMapGpsWatch = useCallback(() => {
@@ -290,7 +295,7 @@ export function WorldLeafletMap({
           setGeoErrorState(null);
           setLocalGpsFix(fix);
 
-          if (!hasCenteredOnLiveFixRef.current) {
+          if (true) { // LIVE FOLLOW: pan map to every GPS fix so the map moves live with the customer
             hasCenteredOnLiveFixRef.current = true;
             const targetZoom = compactRef.current
               ? 14
@@ -459,10 +464,10 @@ export function WorldLeafletMap({
         }
       ).addTo(group);
       L.tileLayer(
-        'https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png',
+        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
         {
           maxZoom: 19,
-          subdomains: 'abcd',
+          attribution: '&copy; OpenStreetMap contributors',
         }
       ).addTo(group);
     } else if (mapType === 'terrain') {
@@ -1003,19 +1008,49 @@ export function WorldLeafletMap({
               onClick={handleLocateButtonClick}
               title="Center map on my device live location"
               aria-label="Center map on my device live location"
-              className={`pointer-events-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border shadow-sm transition-colors cursor-pointer ${
+              className={`pointer-events-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-full border shadow-md transition-colors cursor-pointer ${
                 liveTracking && followDevice
-                  ? 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700'
-                  : 'border-slate-200 bg-white/95 text-slate-800 hover:bg-slate-900 hover:text-[#A7F432]'
+                  ? 'border-[#B6FF1A] bg-[#161816]/90 text-[#B6FF1A]'
+                  : 'border-white/15 bg-[#161816]/85 text-white hover:border-[#B6FF1A] hover:text-[#B6FF1A]'
               }`}
             >
               {locatingDevice ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <LocateFixed className="h-3.5 w-3.5" strokeWidth={2.4} />
+                <LocateFixed className="h-4 w-4" strokeWidth={2.4} />
               )}
             </button>
           </div>
+
+          {/* Screenshot-style centered "Pickup point >" floating card over the live Leaflet map */}
+          {showPickupOverlay && !activeRide && !isBidding && (
+            <div className="pointer-events-none absolute inset-x-0 top-1/2 z-[950] flex -translate-y-1/2 flex-col items-center">
+              <button
+                type="button"
+                onClick={onPickupOverlayClick ?? onSyncPickupToDevice}
+                className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-white/15 bg-[#161816]/92 px-3.5 py-2 text-left text-white shadow-xl backdrop-blur-md transition-transform hover:scale-[1.02] cursor-pointer"
+              >
+                <div className="min-w-0 max-w-[190px]">
+                  <div className="text-[10px] font-medium text-neutral-400">
+                    Pickup point
+                  </div>
+                  <div className="truncate text-xs font-extrabold text-white">
+                    {hasOrigin
+                      ? pickup.name
+                      : effectiveLocationInfo?.city || 'Set Arifwala Pickup'}
+                  </div>
+                </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-neutral-300" />
+              </button>
+              <div className="mt-1.5 flex flex-col items-center">
+                <span className="flex h-7 w-7 items-center justify-center rounded-xl border-2 border-[#161816] bg-white text-[#161816] shadow-md">
+                  <MapPin className="h-3.5 w-3.5" strokeWidth={2.6} />
+                </span>
+                <span className="h-3 w-0.5 bg-white shadow" />
+                <span className="h-2.5 w-2.5 rounded-full border-2 border-white bg-[#2563EB] shadow" />
+              </div>
+            </div>
+          )}
 
           <div className="pointer-events-none absolute right-2 bottom-2 left-2 z-[1000] flex items-center justify-between gap-2">
             <div className="pointer-events-auto flex min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-slate-900/90 px-2.5 py-1.5 text-[10px] font-semibold text-white shadow-md backdrop-blur-md">
@@ -1204,18 +1239,6 @@ export function WorldLeafletMap({
                   <span className="truncate">{geoErrorState.message}</span>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
-                  {geoErrorState.code !== 'unsupported' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onStartLiveGps();
-                        startMapGpsWatch(true);
-                      }}
-                      className="rounded-md bg-amber-900 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-amber-950 cursor-pointer"
-                    >
-                      Retry GPS
-                    </button>
-                  )}
                   <button
                     type="button"
                     onClick={() => setGeoErrorState(null)}

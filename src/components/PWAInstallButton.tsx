@@ -19,9 +19,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
       <button
         type="button"
         onClick={install}
+        aria-label="Install Arif Wala PK app"
         className={
           compact
-            ? 'inline-flex items-center gap-1.5 rounded-lg bg-[#A7F432] px-2.5 py-1.5 text-xs font-extrabold text-slate-950 shadow-xs transition-colors hover:bg-[#95E31F] cursor-pointer whitespace-nowrap'
+            ? 'inline-flex items-center gap-1.5 rounded-lg bg-[#A7F432] px-2.5 py-1.5 text-xs font-extrabold text-slate-950 shadow-xs transition-colors hover:bg-[#95E31F] cursor-pointer whitespace-nowrap shrink-0'
             : 'flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-xs font-extrabold text-[#A7F432] shadow-sm transition-colors hover:bg-slate-800 cursor-pointer'
         }
       >
@@ -37,22 +38,28 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
+          aria-label="Add Arif Wala PK to Home Screen on iOS"
           className={
             compact
-              ? 'inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 cursor-pointer whitespace-nowrap'
-              : 'flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer'
+              ? 'inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 cursor-pointer whitespace-nowrap shrink-0'
+              : 'flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-800 hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100 cursor-pointer'
           }
         >
           <Download className="h-3.5 w-3.5 shrink-0" />
-          <span>Install on iOS</span>
+          <span>{compact ? 'Install' : 'Add to Home Screen (iOS)'}</span>
         </button>
 
         {showIOSGuide && (
           <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
-            <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-neutral-800 dark:bg-neutral-900">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Install Arif Wala PK on iPhone or iPad"
+              className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-neutral-800 dark:bg-neutral-900"
+            >
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-base font-extrabold text-slate-900 dark:text-white">
-                  Install Arifwala PK
+                  Install Arif Wala PK
                 </h3>
                 <button
                   type="button"
@@ -64,16 +71,16 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
                 </button>
               </div>
               <p className="mt-2.5 text-xs leading-relaxed text-slate-600 dark:text-neutral-300">
-                1. Safari toolbar mein <strong>Share</strong> button par tap karein.
+                1. Safari mein neeche <strong>Share</strong> icon par tap karein.
                 <br />
-                2. Neeche scroll kar ke <strong>Add to Home Screen</strong> par tap karein.
+                2. Scroll kar ke <strong>Add to Home Screen</strong> select karein aur <strong>Add</strong> dabayein.
               </p>
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
                 className="mt-4 min-h-[40px] w-full rounded-xl bg-slate-900 text-xs font-bold text-white hover:bg-slate-800 dark:bg-neutral-700 cursor-pointer"
               >
-                Close
+                Got it
               </button>
             </div>
           </div>

@@ -1,13 +1,13 @@
 {
   "id": "/",
-  "name": "Arifwala PK",
-  "short_name": "Arifwala PK",
-  "description": "Arifwala PK — Poore Pakistan ke liye online ride hailing, motorway city-to-city safar aur cargo transport app. City Ride, Intercity aur Courier booking ek hi jagah.",
+  "name": "Arif Wala PK",
+  "short_name": "ArifWala PK",
+  "description": "Arif Wala PK — Poore Pakistan ke liye online ride hailing, motorway city-to-city safar aur cargo transport app. City Ride, Intercity aur Courier booking ek hi jagah.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone"],
-  "orientation": "portrait-primary",
+  "orientation": "portrait",
   "background_color": "#0F172A",
   "theme_color": "#0F172A",
   "lang": "en",
@@ -37,7 +37,7 @@
     {
       "name": "City Ride",
       "short_name": "City Ride",
-      "description": "Book a city ride with Arifwala PK",
+      "description": "Book a city ride with Arif Wala PK",
       "url": "/?section=ride",
       "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
     },

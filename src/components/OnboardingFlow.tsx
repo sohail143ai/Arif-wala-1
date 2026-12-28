@@ -6,8 +6,6 @@ import {
   Check,
   Globe2,
   MapPin,
-  ShieldCheck,
-  Smartphone,
   User,
 } from 'lucide-react';
 
@@ -27,8 +25,6 @@ type OnboardingStep =
   | 'intro1'
   | 'intro2'
   | 'language'
-  | 'phone'
-  | 'otp'
   | 'profile'
   | 'permissions';
 
@@ -56,8 +52,6 @@ export function OnboardingFlow({
   const [step, setStep] = useState<OnboardingStep>('splash');
   const [language, setLanguage] = useState<AppLanguage>(initialLanguage);
   const [phone, setPhone] = useState('');
-  const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
-  const [resendSec, setResendSec] = useState(30);
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
@@ -65,7 +59,6 @@ export function OnboardingFlow({
   const [locationAllowed, setLocationAllowed] = useState(false);
   const [notifAllowed, setNotifAllowed] = useState(false);
   const [legalModal, setLegalModal] = useState<'terms' | 'privacy' | null>(null);
-  const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   // Auto-advance splash after 1.5s
@@ -77,29 +70,6 @@ export function OnboardingFlow({
     return () => window.clearTimeout(t);
   }, [step, mode]);
 
-  // Resend OTP countdown timer
-  useEffect(() => {
-    if (step !== 'otp' || resendSec <= 0) return;
-    const t = window.setInterval(() => setResendSec((s) => Math.max(0, s - 1)), 1000);
-    return () => window.clearInterval(t);
-  }, [step, resendSec]);
-
-  const handleOtpChange = (index: number, raw: string) => {
-    const digit = raw.replace(/\D/g, '').slice(-1);
-    const next = [...otpDigits];
-    next[index] = digit;
-    setOtpDigits(next);
-    if (digit && index < 5) {
-      otpRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Backspace' && !otpDigits[index] && index > 0) {
-      otpRefs.current[index - 1]?.focus();
-    }
-  };
-
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -110,40 +80,21 @@ export function OnboardingFlow({
     reader.readAsDataURL(file);
   };
 
-  const handleSendPhone = () => {
-    const digits = phone.replace(/\D/g, '');
-    if (digits.length < 10) {
-      onNotify('Sahih 10-digit Pakistan mobile number darj karein (e.g. 3001234567)');
-      return;
-    }
-    setResendSec(30);
-    setStep('otp');
-    onNotify(`Verification code +92 ${digits} par bheja gaya`);
-  };
-
-  const handleVerifyOtp = () => {
-    const code = otpDigits.join('');
-    if (code.length < 6) {
-      onNotify('6-digit OTP code mukammal darj karein');
+  const handleFinishProfile = () => {
+    if (!firstName.trim()) {
+      onNotify('Apna First Name darj karein');
       return;
     }
     if (mode === 'driver') {
+      const digits = phone.replace(/\D/g, '');
       onComplete({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
-        phone: `+92${phone.replace(/\D/g, '')}`,
+        phone: digits ? `+92${digits}` : '',
         email: email.trim(),
         photoDataUrl,
         language,
       });
-      return;
-    }
-    setStep('profile');
-  };
-
-  const handleFinishProfile = () => {
-    if (!firstName.trim()) {
-      onNotify('Apna First Name darj karein');
       return;
     }
     setStep('permissions');
@@ -225,9 +176,7 @@ export function OnboardingFlow({
                 else setStep('language');
               } else if (step === 'intro2') setStep('intro1');
               else if (step === 'language') setStep(mode === 'driver' ? 'splash' : 'intro2');
-              else if (step === 'phone') setStep('language');
-              else if (step === 'otp') setStep('phone');
-              else if (step === 'profile') setStep('otp');
+              else if (step === 'profile') setStep('language');
               else if (step === 'permissions') setStep('profile');
             }}
             className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100 dark:text-neutral-200 dark:hover:bg-neutral-800 cursor-pointer"
@@ -418,130 +367,10 @@ export function OnboardingFlow({
             </div>
             <button
               type="button"
-              onClick={() => setStep('phone')}
+              onClick={() => setStep('profile')}
               className="min-h-[48px] w-full rounded-xl bg-[#A7F432] font-display text-sm font-extrabold text-slate-950 hover:bg-[#95E31F] cursor-pointer"
             >
               Continue
-            </button>
-          </>
-        )}
-
-        {step === 'phone' && (
-          <>
-            <div className="pt-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#01411C]/10 text-[#01411C] dark:bg-[#A7F432]/15 dark:text-[#A7F432]">
-                <Smartphone className="h-6 w-6" />
-              </div>
-              <p className="mt-4 text-[11px] font-bold tracking-wide text-[#01411C] dark:text-[#A7F432]">
-                Welcome to Arifwala
-              </p>
-              <h2 className="mt-0.5 font-display text-2xl font-extrabold text-slate-900 dark:text-white">
-                Enter your phone number
-              </h2>
-              <p className="mt-1 text-sm text-slate-500 dark:text-neutral-400">
-                Verification ke liye SMS code bheja jayega
-              </p>
-
-              <div className="mt-6 flex items-center gap-2">
-                <div className="flex h-12 shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-sm font-bold text-slate-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white">
-                  <span>PK</span>
-                  <span>+92</span>
-                </div>
-                <input
-                  type="tel"
-                  inputMode="numeric"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value.replace(/[^\d\s-]/g, '').slice(0, 12))}
-                  placeholder="300 1234567"
-                  className="h-12 flex-1 rounded-xl border border-slate-200 bg-white px-4 font-mono text-base font-bold text-slate-900 outline-none focus:border-slate-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:focus:border-[#A7F432]"
-                />
-              </div>
-
-              <p className="mt-4 text-xs leading-relaxed text-slate-500 dark:text-neutral-400">
-                Continue karke aap hamari{' '}
-                <button
-                  type="button"
-                  onClick={() => setLegalModal('terms')}
-                  className="font-bold text-slate-900 underline dark:text-[#A7F432] cursor-pointer"
-                >
-                  Terms
-                </button>{' '}
-                aur{' '}
-                <button
-                  type="button"
-                  onClick={() => setLegalModal('privacy')}
-                  className="font-bold text-slate-900 underline dark:text-[#A7F432] cursor-pointer"
-                >
-                  Privacy Policy
-                </button>{' '}
-                se razamand hain.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleSendPhone}
-              className="min-h-[48px] w-full rounded-xl bg-[#A7F432] font-display text-sm font-extrabold text-slate-950 hover:bg-[#95E31F] cursor-pointer"
-            >
-              Continue
-            </button>
-          </>
-        )}
-
-        {step === 'otp' && (
-          <>
-            <div className="pt-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#01411C]/10 text-[#01411C] dark:bg-[#A7F432]/15 dark:text-[#A7F432]">
-                <ShieldCheck className="h-6 w-6" />
-              </div>
-              <h2 className="mt-4 font-display text-2xl font-extrabold text-slate-900 dark:text-white">
-                Enter 6-digit OTP
-              </h2>
-              <p className="mt-1 text-sm text-slate-500 dark:text-neutral-400">
-                Sent to <strong className="font-mono text-slate-900 dark:text-white">+92 {phone}</strong>
-              </p>
-
-              <div className="mt-6 grid grid-cols-6 gap-2">
-                {otpDigits.map((d, idx) => (
-                  <input
-                    key={idx}
-                    ref={(el) => {
-                      otpRefs.current[idx] = el;
-                    }}
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={1}
-                    value={d}
-                    onChange={(e) => handleOtpChange(idx, e.target.value)}
-                    onKeyDown={(e) => handleOtpKeyDown(idx, e)}
-                    aria-label={`OTP digit ${idx + 1}`}
-                    className="h-14 w-full rounded-xl border border-slate-300 bg-slate-50 text-center font-mono text-xl font-extrabold text-slate-900 outline-none focus:border-slate-900 focus:bg-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:focus:border-[#A7F432]"
-                  />
-                ))}
-              </div>
-
-              <div className="mt-5 text-center text-xs text-slate-500 dark:text-neutral-400">
-                {resendSec > 0 ? (
-                  <span>Resend code in {resendSec}s</span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setResendSec(30);
-                      onNotify('New OTP code sent');
-                    }}
-                    className="font-bold text-[#01411C] underline dark:text-[#A7F432] cursor-pointer"
-                  >
-                    Resend code
-                  </button>
-                )}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleVerifyOtp}
-              className="min-h-[48px] w-full rounded-xl bg-[#A7F432] font-display text-sm font-extrabold text-slate-950 hover:bg-[#95E31F] cursor-pointer"
-            >
-              Verify &amp; Continue
             </button>
           </>
         )}
@@ -617,6 +446,26 @@ export function OnboardingFlow({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-neutral-300">
+                  Mobile Number (optional)
+                </label>
+                <div className="mt-1 flex items-center gap-2">
+                  <div className="flex h-11 shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 px-2.5 font-mono text-xs font-bold text-slate-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white">
+                    <span>PK</span>
+                    <span>+92</span>
+                  </div>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value.replace(/[^\d\s-]/g, '').slice(0, 12))}
+                    placeholder="300 1234567"
+                    className="h-11 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-sm font-semibold outline-none focus:border-slate-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-neutral-300">
                   Email (optional)
                 </label>
                 <input
@@ -627,13 +476,33 @@ export function OnboardingFlow({
                   className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium outline-none focus:border-slate-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white"
                 />
               </div>
+
+              <p className="text-xs leading-relaxed text-slate-500 dark:text-neutral-400">
+                Continue karke aap hamari{' '}
+                <button
+                  type="button"
+                  onClick={() => setLegalModal('terms')}
+                  className="font-bold text-slate-900 underline dark:text-[#A7F432] cursor-pointer"
+                >
+                  Terms
+                </button>{' '}
+                aur{' '}
+                <button
+                  type="button"
+                  onClick={() => setLegalModal('privacy')}
+                  className="font-bold text-slate-900 underline dark:text-[#A7F432] cursor-pointer"
+                >
+                  Privacy Policy
+                </button>{' '}
+                se razamand hain.
+              </p>
             </div>
             <button
               type="button"
               onClick={handleFinishProfile}
               className="min-h-[48px] w-full rounded-xl bg-[#A7F432] font-display text-sm font-extrabold text-slate-950 hover:bg-[#95E31F] cursor-pointer"
             >
-              Finish
+              {mode === 'driver' ? 'Continue' : 'Finish'}
             </button>
           </>
         )}

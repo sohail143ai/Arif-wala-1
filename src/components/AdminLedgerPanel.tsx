@@ -9,6 +9,7 @@ import {
   Clock3,
   Cloud,
   Copy,
+  Database,
   ExternalLink,
   Eye,
   FileText,
@@ -16,12 +17,15 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Plus,
   RefreshCw,
   Save,
   Search,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
+  Trash2,
   Truck,
   UserCheck,
   UserPlus,
@@ -31,33 +35,56 @@ import {
 } from 'lucide-react';
 import {
   AdminSettings,
+  CampaignItem,
   CompanyLedgerEntry,
   CompletedRide,
   CustomerProfile,
   DriverRegistrationData,
+  FareRuleItem,
   GovTaxLedgerEntry,
+  PaymentMethodItem,
+  RideTypeItem,
 } from '../types/ride';
 import { formatINR } from '../utils/fare';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   FIREBASE_PROJECT_ID,
+  FIRESTORE_DATABASE_ID,
   signInWithGoogle,
   signOutFirebase,
 } from '../lib/firebase';
 import {
   CloudCustomerRecord,
   CloudDriverRecord,
+  CloudUserRecord,
   addAdminEmailUid,
   adminUpdateCustomerStatus,
   adminUpdateDriverStatus,
   checkIsAdminUser,
+  deleteCampaign,
   fetchAllCustomersForAdmin,
   fetchAllDriversForAdmin,
   fetchCloudAdminSettings,
   fetchCompanyLedgerForAdmin,
   fetchRidesForAdmin,
+  saveCampaign,
   saveCloudAdminSettings,
+  saveFareRule,
+  savePaymentMethod,
+  saveRideType,
+  seedSharedCollectionsIfEmpty,
+  subscribeAllRidesAdmin,
+  subscribeCampaigns,
+  subscribeCompanyLedgerAdmin,
+  subscribeCustomersAdmin,
+  subscribeDriversAdmin,
+  subscribeFareRules,
+  subscribePaymentMethods,
+  subscribeRideTypes,
+  subscribeSettings,
+  subscribeUsersAdmin,
 } from '../lib/firestoreService';
+import { ServerStatusBadge } from './ServerStatusBadge';
 
 export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
   commissionPct: 10,
@@ -85,7 +112,9 @@ export type AdminTab =
   | 'ledger'
   | 'drivers'
   | 'customers'
+  | 'users'
   | 'rates'
+  | 'campaigns'
   | 'rides'
   | 'settings';
 
@@ -144,9 +173,20 @@ export function AdminLedgerPanel({
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [cloudDrivers, setCloudDrivers] = useState<CloudDriverRecord[]>([]);
   const [cloudCustomers, setCloudCustomers] = useState<CloudCustomerRecord[]>([]);
+  const [cloudUsers, setCloudUsers] = useState<CloudUserRecord[]>([]);
   const [cloudLedger, setCloudLedger] = useState<CompanyLedgerEntry[]>([]);
   const [cloudRides, setCloudRides] = useState<CompletedRide[]>([]);
+  const [cloudFareRules, setCloudFareRules] = useState<FareRuleItem[]>([]);
+  const [cloudRideTypes, setCloudRideTypes] = useState<RideTypeItem[]>([]);
+  const [cloudCampaigns, setCloudCampaigns] = useState<CampaignItem[]>([]);
+  const [cloudPayments, setCloudPayments] = useState<PaymentMethodItem[]>([]);
   const [cloudSyncedAt, setCloudSyncedAt] = useState<number | null>(null);
+
+  // New Campaign form state
+  const [newCampTitle, setNewCampTitle] = useState('');
+  const [newCampSub, setNewCampSub] = useState('');
+  const [newCampCode, setNewCampCode] = useState('');
+  const [newCampPct, setNewCampPct] = useState(10);
 
   // Filter & Search states
   const [driverFilter, setDriverFilter] = useState<'all' | 'verified' | 'submitted' | 'draft'>('all');
@@ -214,11 +254,51 @@ export function AdminLedgerPanel({
     }
   }, [firebaseUser, isAdmin, onUpdateSettings]);
 
+  // Real-time Firestore onSnapshot listeners for Admin Panel
   useEffect(() => {
-    if (isAdmin && firebaseUser) {
-      loadCloudData();
+    if (!authReady || !isAdmin || !firebaseUser) return;
+    const unsubs: Array<() => void> = [];
+    try {
+      unsubs.push(
+        subscribeSettings((cfg) => {
+          if (cfg.fareRates.length > 0) {
+            setDraft(cfg);
+            onUpdateSettings(cfg);
+          }
+          setCloudSyncedAt(Date.now());
+        }),
+        subscribeDriversAdmin((list) => {
+          setCloudDrivers(list);
+          setCloudSyncedAt(Date.now());
+        }),
+        subscribeCustomersAdmin((list) => {
+          setCloudCustomers(list);
+          setCloudSyncedAt(Date.now());
+        }),
+        subscribeUsersAdmin((list) => {
+          setCloudUsers(list);
+          setCloudSyncedAt(Date.now());
+        }),
+        subscribeCompanyLedgerAdmin((list) => {
+          setCloudLedger(list);
+          setCloudSyncedAt(Date.now());
+        }),
+        subscribeAllRidesAdmin((list) => {
+          setCloudRides(list);
+          setCloudSyncedAt(Date.now());
+        }),
+        subscribeFareRules((list) => setCloudFareRules(list)),
+        subscribeRideTypes((list) => setCloudRideTypes(list)),
+        subscribeCampaigns((list) => setCloudCampaigns(list)),
+        subscribePaymentMethods((list) => setCloudPayments(list))
+      );
+    } catch (err) {
+      setCloudError(err instanceof Error ? err.message : 'Realtime listener error');
     }
-  }, [isAdmin, firebaseUser, loadCloudData]);
+    return () => {
+      unsubs.forEach((u) => u());
+    };
+  }, [authReady, isAdmin, firebaseUser, onUpdateSettings]);
 
   const mergedLedger = useMemo(() => {
     const map = new Map<string, CompanyLedgerEntry>();
@@ -292,14 +372,62 @@ export function AdminLedgerPanel({
     setCloudError(null);
     try {
       await saveCloudAdminSettings(draft);
+      await Promise.all(
+        draft.fareRates.map((fr) =>
+          saveFareRule({
+            id: `rule_${fr.vehicleId}`,
+            vehicleId: fr.vehicleId,
+            name: fr.name,
+            baseFare: fr.baseFare,
+            perKmRate: fr.perKmRate,
+            minFare: fr.minFare,
+            active: true,
+          })
+        )
+      );
       onUpdateSettings(draft);
       setCloudSyncedAt(Date.now());
-      onNotify('Rates, commission & taxes saved live to Firestore!');
+      onNotify('Rates, fareRules & taxes saved live to shared Firestore!');
     } catch (err) {
       setCloudError(err instanceof Error ? err.message : 'Could not save to Firestore');
       onNotify('Failed to save to cloud — check connection');
     } finally {
       setSavingCloud(false);
+    }
+  };
+
+  const handleSeedSharedDefaults = async () => {
+    setSavingCloud(true);
+    try {
+      await seedSharedCollectionsIfEmpty(draft);
+      onNotify('Shared Rasta Fleet defaults synced to Firestore!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Could not initialize defaults');
+    } finally {
+      setSavingCloud(false);
+    }
+  };
+
+  const handleAddCampaign = async () => {
+    if (!newCampTitle.trim()) {
+      onNotify('Enter campaign title');
+      return;
+    }
+    try {
+      await saveCampaign({
+        id: `camp_${Date.now()}`,
+        title: newCampTitle.trim(),
+        subtitle: newCampSub.trim() || 'Live Arifwala promo offer',
+        code: newCampCode.trim().toUpperCase(),
+        discountPct: Math.min(100, Math.max(0, Number(newCampPct) || 0)),
+        active: true,
+      });
+      setNewCampTitle('');
+      setNewCampSub('');
+      setNewCampCode('');
+      onNotify('Campaign saved live to Firestore!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to save campaign');
     }
   };
 
@@ -370,16 +498,12 @@ export function AdminLedgerPanel({
         prev.map((c) => (c.id === customerId ? { ...c, status } : c))
       );
       if (firebaseUser && customerId === firebaseUser.uid) {
-        const otpCode =
-          status === 'otp_sent'
-            ? String(Math.floor(1000 + Math.random() * 9000))
-            : customerProfile.otpCode;
         onUpdateCustomerProfile({
           ...customerProfile,
           status,
           adminApprovedAt: Date.now(),
-          otpCode,
-          otpExpiresAt: status === 'otp_sent' ? Date.now() + 180000 : customerProfile.otpExpiresAt,
+          otpCode: undefined,
+          otpExpiresAt: undefined,
         });
       }
       onNotify(`Customer status updated to ${status}`);
@@ -593,17 +717,14 @@ export function AdminLedgerPanel({
             />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h1 className="font-display text-base font-extrabold tracking-tight text-white">
                 Pakistan Master Portal
               </h1>
-              <span className="hidden sm:inline-flex items-center gap-1 rounded-md bg-[#A7F432]/10 px-2 py-0.5 text-[10px] font-bold text-[#A7F432] border border-[#A7F432]/20">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#A7F432] animate-pulse" />
-                Live Cloud
-              </span>
+              <ServerStatusBadge darkSurface compact />
             </div>
             <div className="text-[11px] text-slate-400 hidden sm:block">
-              {firebaseUser.email} · {cloudSyncedAt ? 'Synced' : 'Connecting'}
+              {firebaseUser.email} · {cloudSyncedAt ? 'Live Stream' : 'Syncing…'} · DB: {FIRESTORE_DATABASE_ID}
             </div>
           </div>
         </div>
@@ -721,7 +842,9 @@ export function AdminLedgerPanel({
               { id: 'ledger', label: `Company Khata (${mergedLedger.length})`, Icon: FileText },
               { id: 'drivers', label: `Drivers (${cloudDrivers.length})`, Icon: Truck },
               { id: 'customers', label: `Customers (${cloudCustomers.length})`, Icon: Users },
+              { id: 'users', label: `Users (${cloudUsers.length})`, Icon: UserCheck },
               { id: 'rates', label: 'Rates & Taxes', Icon: SlidersHorizontal },
+              { id: 'campaigns', label: `Campaigns & Pay (${cloudCampaigns.length})`, Icon: Sparkles },
               { id: 'rides', label: `Rides Log (${(cloudRides.length || rides.length)})`, Icon: Car },
               { id: 'settings', label: 'Schedule & Delegation', Icon: CalendarClock },
             ] as Array<{ id: AdminTab; label: string; Icon: typeof Landmark }>
@@ -875,16 +998,30 @@ export function AdminLedgerPanel({
                 </button>
               </div>
 
-              <div className="pt-2 border-t border-slate-800">
+              <div className="pt-2 border-t border-slate-800 space-y-3">
                 <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 space-y-1.5 text-xs">
-                  <div className="font-bold text-white">Firebase Project Info</div>
+                  <div className="flex items-center gap-1.5 font-bold text-white">
+                    <Database className="h-3.5 w-3.5 text-[#A7F432]" />
+                    <span>Shared Canonical Firestore</span>
+                  </div>
                   <div className="text-[11px] text-slate-400 font-mono break-all">
-                    ID: {FIREBASE_PROJECT_ID}
+                    Project: {FIREBASE_PROJECT_ID}
+                  </div>
+                  <div className="text-[11px] text-slate-400 font-mono break-all">
+                    Database: {FIRESTORE_DATABASE_ID}
                   </div>
                   <div className="text-[11px] text-emerald-400 font-mono">
-                    Firestore Rules: Active &amp; Verified
+                    {cloudFareRules.length} fareRules · {cloudRideTypes.length} rideTypes · {cloudPayments.length} paymentMethods
                   </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={handleSeedSharedDefaults}
+                  disabled={savingCloud}
+                  className="w-full min-h-[40px] rounded-xl border border-[#A7F432]/50 bg-[#A7F432]/10 px-3 text-xs font-bold text-[#A7F432] hover:bg-[#A7F432] hover:text-slate-950 transition-colors cursor-pointer"
+                >
+                  Sync / Initialize Shared Defaults
+                </button>
               </div>
             </div>
           </div>
@@ -1238,23 +1375,226 @@ export function AdminLedgerPanel({
                     <div className="flex gap-2 pt-1">
                       <button
                         type="button"
-                        onClick={() => handleCloudCustomerAction(c.id, 'otp_sent')}
-                        className="flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-xl bg-slate-800 text-xs font-bold text-[#A7F432] hover:bg-slate-700 border border-slate-700 cursor-pointer"
-                      >
-                        Send OTP
-                      </button>
-                      <button
-                        type="button"
                         onClick={() => handleCloudCustomerAction(c.id, 'verified')}
-                        className="min-h-[36px] rounded-xl bg-[#A7F432] px-3.5 text-xs font-bold text-slate-950 hover:bg-[#95E31F] cursor-pointer"
+                        className="flex min-h-[36px] w-full items-center justify-center rounded-xl bg-[#A7F432] px-3.5 text-xs font-bold text-slate-950 hover:bg-[#95E31F] cursor-pointer"
                       >
-                        Verify
+                        Approve &amp; Verify
                       </button>
                     </div>
                   </div>
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {/* TAB: USERS COLLECTION (/users) */}
+        {tab === 'users' && (
+          <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="font-display text-lg font-extrabold text-white">
+                  Shared Users Registry (/users)
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Real-time passengers and drivers synced with Rasta Fleet Admin.
+                </p>
+              </div>
+              <span className="font-mono text-xs text-[#A7F432]">{cloudUsers.length} users</span>
+            </div>
+            {cloudUsers.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-950 p-8 text-center text-xs text-slate-400">
+                No users synced yet. Users appear automatically when passengers or drivers sign in.
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-2xl border border-slate-800">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-950 text-slate-400 uppercase text-[10px]">
+                    <tr>
+                      <th className="p-3">Name</th>
+                      <th className="p-3">Phone / Email</th>
+                      <th className="p-3">City</th>
+                      <th className="p-3">Role</th>
+                      <th className="p-3 text-right">Wallet</th>
+                      <th className="p-3 text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800 bg-slate-900/50">
+                    {cloudUsers.map((u) => (
+                      <tr key={u.id}>
+                        <td className="p-3 font-bold text-white">{u.fullName}</td>
+                        <td className="p-3 text-slate-300">
+                          <div>{u.phone || '—'}</div>
+                          <div className="text-[10px] text-slate-500">{u.email}</div>
+                        </td>
+                        <td className="p-3 text-slate-300">{u.city}</td>
+                        <td className="p-3 uppercase font-mono text-[10px] text-[#A7F432]">{u.role}</td>
+                        <td className="p-3 text-right font-mono font-bold text-white">{formatINR(u.walletBalance)}</td>
+                        <td className="p-3 text-right uppercase text-[10px] font-bold text-emerald-400">{u.status}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB: CAMPAIGNS & PAYMENT METHODS */}
+        {tab === 'campaigns' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-6 space-y-4">
+              <h3 className="font-display text-base font-extrabold text-white">
+                Promo Campaigns (/campaigns)
+              </h3>
+              <div className="grid grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  placeholder="Campaign title"
+                  value={newCampTitle}
+                  onChange={(e) => setNewCampTitle(e.target.value)}
+                  className="col-span-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-[#A7F432]"
+                />
+                <input
+                  type="text"
+                  placeholder="Subtitle / offer details"
+                  value={newCampSub}
+                  onChange={(e) => setNewCampSub(e.target.value)}
+                  className="col-span-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none focus:border-[#A7F432]"
+                />
+                <input
+                  type="text"
+                  placeholder="Code (e.g. ARIFWALA10)"
+                  value={newCampCode}
+                  onChange={(e) => setNewCampCode(e.target.value)}
+                  className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-mono text-white outline-none focus:border-[#A7F432]"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  placeholder="Discount %"
+                  value={newCampPct}
+                  onChange={(e) => setNewCampPct(Number(e.target.value) || 0)}
+                  className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-mono text-[#A7F432] outline-none focus:border-[#A7F432]"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCampaign}
+                  className="col-span-2 flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#A7F432] text-xs font-extrabold text-slate-950 hover:bg-[#95E31F] cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" />
+                  Publish Campaign Live
+                </button>
+              </div>
+              <div className="space-y-2 pt-2">
+                {cloudCampaigns.map((c) => (
+                  <div
+                    key={c.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-bold text-white truncate">{c.title}</div>
+                      <div className="text-[11px] text-slate-400 truncate">
+                        {c.subtitle} {c.code ? `· ${c.code}` : ''} ({c.discountPct}%)
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => deleteCampaign(c.id).catch(() => {})}
+                      aria-label="Delete campaign"
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-red-500/20 hover:text-red-300 cursor-pointer"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="font-display text-base font-extrabold text-white">
+                  Payment Methods (/paymentMethods)
+                </h3>
+                <button
+                  type="button"
+                  onClick={handleSeedSharedDefaults}
+                  className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-[#A7F432] hover:bg-slate-700 cursor-pointer"
+                >
+                  Sync Defaults
+                </button>
+              </div>
+              <div className="space-y-2">
+                {cloudPayments.map((pm) => (
+                  <div
+                    key={pm.id}
+                    className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-3 text-xs"
+                  >
+                    <div>
+                      <div className="font-bold text-white">{pm.label}</div>
+                      <div className="text-[11px] text-slate-400">{pm.hint}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        savePaymentMethod({
+                          id: pm.id,
+                          label: pm.label,
+                          hint: pm.hint,
+                          enabled: !pm.enabled,
+                          sortOrder: pm.sortOrder,
+                        }).catch(() => {})
+                      }
+                      className={`rounded-lg px-2.5 py-1 text-[10px] font-extrabold uppercase cursor-pointer ${
+                        pm.enabled
+                          ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                          : 'bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {pm.enabled ? 'Enabled' : 'Disabled'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="pt-2 border-t border-slate-800">
+                <h4 className="font-display text-sm font-bold text-white mb-2">
+                  Ride Types (/rideTypes: {cloudRideTypes.length})
+                </h4>
+                <div className="grid grid-cols-2 gap-2">
+                  {cloudRideTypes.map((rt) => (
+                    <button
+                      key={rt.id}
+                      type="button"
+                      onClick={() =>
+                        saveRideType({
+                          id: rt.id,
+                          name: rt.name,
+                          subtitle: rt.subtitle,
+                          seats: rt.seats,
+                          category: rt.category,
+                          baseFare: rt.baseFare,
+                          perKmRate: rt.perKmRate,
+                          minFare: rt.minFare,
+                          active: !rt.active,
+                        }).catch(() => {})
+                      }
+                      className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-left text-xs cursor-pointer"
+                    >
+                      <span className="font-semibold text-white truncate">{rt.name}</span>
+                      <span
+                        className={`text-[10px] font-bold ${
+                          rt.active ? 'text-[#A7F432]' : 'text-slate-500'
+                        }`}
+                      >
+                        {rt.active ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
         )}
 

@@ -33,9 +33,60 @@
       },
       "required": ["commissionPct", "praTaxPct", "whtTaxPct", "fedTaxPct", "autoDeductCommission", "payoutCutoff", "taxFilingDay", "adminPhone", "adminEmail", "webhookEndpoint", "fareRates", "updatedBy", "updatedAt"]
     },
+    "UserRecord": {
+      "title": "UserRecord",
+      "description": "Shared passenger/user account record synced between BidDrive app and Rasta Fleet Admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 120 },
+        "city": { "type": "string", "maxLength": 60 },
+        "role": { "type": "string", "enum": ["passenger", "driver"] },
+        "status": { "type": "string", "enum": ["active", "unregistered", "pending_approval", "otp_sent", "verified", "suspended"] },
+        "walletBalance": { "type": "number" },
+        "rating": { "type": "number" },
+        "tripsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "ownerId", "fullName", "phone", "email", "city", "role", "status", "walletBalance", "createdAt", "updatedAt"]
+    },
+    "DriverRecord": {
+      "title": "DriverRecord",
+      "description": "Shared live driver partner record synced between BidDrive app and Rasta Fleet Admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "city": { "type": "string", "maxLength": 60 },
+        "vehicleType": { "type": "string", "enum": ["mini", "sedan", "auto", "moto", "freight", "intercity"] },
+        "vehicleModel": { "type": "string", "maxLength": 80 },
+        "plateNumber": { "type": "string", "maxLength": 32 },
+        "cnicNumber": { "type": "string", "maxLength": 32 },
+        "licenseNumber": { "type": "string", "maxLength": 40 },
+        "docsCount": { "type": "integer" },
+        "registrationStatus": { "type": "string", "enum": ["draft", "submitted", "verified", "suspended"] },
+        "isOnline": { "type": "boolean" },
+        "preferredPayment": { "type": "string", "enum": ["easypaisa", "jazzcash", "cash", "bank"] },
+        "intercityCities": { "type": "array" },
+        "walletBalance": { "type": "number" },
+        "rating": { "type": "number" },
+        "tripsCount": { "type": "integer" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "ownerId", "fullName", "phone", "city", "vehicleType", "vehicleModel", "plateNumber", "registrationStatus", "isOnline", "preferredPayment", "intercityCities", "createdAt", "updatedAt"]
+    },
     "DriverProfile": {
       "title": "DriverProfile",
-      "description": "Driver registration metadata, KYC completion count, preferred payment method, and intercity hub choices (no raw image blobs).",
+      "description": "Driver registration metadata, KYC completion count, preferred payment method, and intercity hub choices.",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -58,7 +109,7 @@
     },
     "CustomerProfile": {
       "title": "CustomerProfile",
-      "description": "Customer sign-up metadata and admin approval / OTP status (PII restricted to owner and admin).",
+      "description": "Customer sign-up metadata and admin approval status (PII restricted to owner and admin).",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -75,6 +126,152 @@
       },
       "required": ["ownerId", "fullName", "phone", "email", "cnicNumber", "hasPhoto", "hasCnicFront", "hasCnicBack", "status", "createdAt", "updatedAt"]
     },
+    "AdminVerificationRecord": {
+      "title": "AdminVerificationRecord",
+      "description": "Strictly admin-only customer KYC verification record storing CNIC number and restricted storage references for CNIC Card Front and Back images. Readable ONLY by admins; owners may submit their own record while pending.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cnicNumber": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^\\d{5}-\\d{7}-\\d$" },
+        "hasLivePhoto": { "type": "boolean" },
+        "hasCnicFront": { "type": "boolean" },
+        "hasCnicBack": { "type": "boolean" },
+        "cnicFrontImage": { "type": "string", "maxLength": 500 },
+        "cnicBackImage": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending_review", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "cnicNumber", "hasLivePhoto", "hasCnicFront", "hasCnicBack", "status", "createdAt", "updatedAt"]
+    },
+    "RideRecord": {
+      "title": "RideRecord",
+      "description": "Live ride request, active bidding trip, and completed/cancelled booking synced across passengers, drivers, and Admin.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "passengerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "riderName": { "type": "string", "maxLength": 100 },
+        "driverId": { "type": "string", "maxLength": 128 },
+        "driverName": { "type": "string", "maxLength": 100 },
+        "pickupName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "dropName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "pickupLat": { "type": "number" },
+        "pickupLng": { "type": "number" },
+        "dropLat": { "type": "number" },
+        "dropLng": { "type": "number" },
+        "cityId": { "type": "string", "maxLength": 40 },
+        "vehicleId": { "type": "string", "enum": ["mini", "sedan", "auto", "moto", "freight", "intercity"] },
+        "distanceKm": { "type": "number" },
+        "offeredFare": { "type": "number" },
+        "agreedFare": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["cash", "upi", "card", "wallet", "easypaisa", "jazzcash", "bank"] },
+        "status": { "type": "string", "enum": ["open", "bidding", "accepted", "en_route", "arrived", "in_progress", "completed", "cancelled"] },
+        "tripPhase": { "type": "string", "maxLength": 40 },
+        "note": { "type": "string", "maxLength": 240 },
+        "rating": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "pickupName", "dropName", "vehicleId", "distanceKm", "offeredFare", "agreedFare", "paymentMethod", "status", "createdAt", "updatedAt"]
+    },
+    "RideOfferRecord": {
+      "title": "RideOfferRecord",
+      "description": "Live driver bid / counter-offer submitted on a ride request.",
+      "type": "object",
+      "properties": {
+        "rideId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "driverId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "driverName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "vehicleModel": { "type": "string", "maxLength": 80 },
+        "plateNumber": { "type": "string", "maxLength": 32 },
+        "rating": { "type": "number" },
+        "trips": { "type": "integer" },
+        "claimedFare": { "type": "number" },
+        "etaMin": { "type": "integer" },
+        "distanceAwayKm": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "countered", "accepted", "declined"] },
+        "userCounterFare": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rideId", "driverId", "driverName", "claimedFare", "etaMin", "distanceAwayKm", "status", "createdAt", "updatedAt"]
+    },
+    "FareRuleRecord": {
+      "title": "FareRuleRecord",
+      "description": "Admin-managed fare calculation rule per vehicle class.",
+      "type": "object",
+      "properties": {
+        "vehicleId": { "type": "string", "enum": ["mini", "sedan", "auto", "moto", "freight", "intercity"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "baseFare": { "type": "number" },
+        "perKmRate": { "type": "number" },
+        "minFare": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["vehicleId", "name", "baseFare", "perKmRate", "minFare", "active", "updatedAt"]
+    },
+    "RideTypeRecord": {
+      "title": "RideTypeRecord",
+      "description": "Admin-managed ride service type / vehicle option.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "subtitle": { "type": "string", "maxLength": 160 },
+        "seats": { "type": "string", "maxLength": 40 },
+        "category": { "type": "string", "enum": ["city", "freight", "intercity"] },
+        "baseFare": { "type": "number" },
+        "perKmRate": { "type": "number" },
+        "minFare": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "category", "baseFare", "perKmRate", "minFare", "active", "updatedAt"]
+    },
+    "CampaignRecord": {
+      "title": "CampaignRecord",
+      "description": "Admin-managed promotional campaign or discount banner shown in passenger booking UI.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "subtitle": { "type": "string", "maxLength": 180 },
+        "code": { "type": "string", "maxLength": 40 },
+        "discountPct": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subtitle", "discountPct", "active", "updatedAt"]
+    },
+    "PaymentMethodRecord": {
+      "title": "PaymentMethodRecord",
+      "description": "Admin-configured payment gateway / method option.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "hint": { "type": "string", "maxLength": 160 },
+        "enabled": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "label", "enabled", "sortOrder", "updatedAt"]
+    },
+    "WalletTransactionRecord": {
+      "title": "WalletTransactionRecord",
+      "description": "Immutable wallet credit/debit/earning transaction record per user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "amount": { "type": "number" },
+        "type": { "type": "string", "enum": ["topup", "ride", "driver_earning", "payout", "commission"] },
+        "dateLabel": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "amount", "type", "createdAt"]
+    },
     "CompanyLedgerEntry": {
       "title": "CompanyLedgerEntry",
       "description": "Immutable auto-commission deposit ledger entry credited to the company account when a driver takes a ride.",
@@ -90,25 +287,6 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["driverId", "driverName", "title", "grossFare", "commissionPct", "commissionAmount", "source", "createdAt"]
-    },
-    "RideRecord": {
-      "title": "RideRecord",
-      "description": "Completed or cancelled ride record synced for user history and admin revenue/tax reporting.",
-      "type": "object",
-      "properties": {
-        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "driverName": { "type": "string", "maxLength": 100 },
-        "pickupName": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "dropName": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "vehicleId": { "type": "string", "enum": ["mini", "sedan", "auto", "moto", "freight", "intercity"] },
-        "distanceKm": { "type": "number" },
-        "agreedFare": { "type": "number" },
-        "paymentMethod": { "type": "string", "enum": ["cash", "upi", "card", "wallet", "easypaisa", "jazzcash", "bank"] },
-        "status": { "type": "string", "enum": ["completed", "cancelled"] },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["ownerId", "driverName", "pickupName", "dropName", "vehicleId", "distanceKm", "agreedFare", "paymentMethod", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -118,7 +296,19 @@
     },
     "/appConfig/{configId}": {
       "schema": { "$ref": "AdminSettings" },
-      "description": "Global company rates, taxes, commission %, and payout schedule (configId = 'adminSettings')."
+      "description": "Global company rates, taxes, commission %, payout schedule, and server health heartbeat."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "AdminSettings" },
+      "description": "Shared Rasta Fleet Admin settings mirror (settingId = 'global')."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "UserRecord" },
+      "description": "Shared user/passenger accounts synced with Admin Panel."
+    },
+    "/drivers/{driverId}": {
+      "schema": { "$ref": "DriverRecord" },
+      "description": "Shared live driver records, KYC status, and availability synced with Admin Panel."
     },
     "/driverProfiles/{driverId}": {
       "schema": { "$ref": "DriverProfile" },
@@ -128,13 +318,45 @@
       "schema": { "$ref": "CustomerProfile" },
       "description": "Customer sign-up metadata and verification state keyed by Firebase Auth UID."
     },
-    "/companyLedger/{entryId}": {
-      "schema": { "$ref": "CompanyLedgerEntry" },
-      "description": "Auto-commission deposits credited to Company ka Khata."
+    "/adminVerification/{userId}": {
+      "schema": { "$ref": "AdminVerificationRecord" },
+      "description": "Strictly admin-only customer CNIC verification submission (CNIC number + restricted front/back storage references). Read/list allowed for admins only; signing-up owner can submit their own pending record."
     },
     "/rides/{rideId}": {
       "schema": { "$ref": "RideRecord" },
-      "description": "Completed/cancelled ride records for history and admin ledger analytics."
+      "description": "Live ride requests, active bidding trips, and ride history synced in real time."
+    },
+    "/rides/{rideId}/offers/{offerId}": {
+      "schema": { "$ref": "RideOfferRecord" },
+      "description": "Live driver bids/counter-offers on an open ride request."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "RideRecord" },
+      "description": "Shared Rasta Fleet Admin booking records mirrored with rides."
+    },
+    "/fareRules/{ruleId}": {
+      "schema": { "$ref": "FareRuleRecord" },
+      "description": "Admin-managed per-vehicle fare rules."
+    },
+    "/rideTypes/{typeId}": {
+      "schema": { "$ref": "RideTypeRecord" },
+      "description": "Admin-managed vehicle classes and ride types."
+    },
+    "/campaigns/{campaignId}": {
+      "schema": { "$ref": "CampaignRecord" },
+      "description": "Admin-managed promotional campaigns shown to passengers."
+    },
+    "/paymentMethods/{methodId}": {
+      "schema": { "$ref": "PaymentMethodRecord" },
+      "description": "Admin-managed active payment methods."
+    },
+    "/walletTransactions/{txId}": {
+      "schema": { "$ref": "WalletTransactionRecord" },
+      "description": "User wallet & driver earning transactions."
+    },
+    "/companyLedger/{entryId}": {
+      "schema": { "$ref": "CompanyLedgerEntry" },
+      "description": "Auto-commission deposits credited to Company ka Khata."
     }
   }
 }

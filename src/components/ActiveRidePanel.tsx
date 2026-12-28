@@ -261,28 +261,13 @@ export function ActiveRidePanel({
               <MessageSquare className="h-3.5 w-3.5" />
               Chat ({ride.messages.length})
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setSosOpen((v) => !v);
-                setChatOpen(false);
-              }}
-              className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-semibold transition-colors cursor-pointer ${
-                sosOpen
-                  ? 'border-red-600 bg-red-600 text-white'
-                  : 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
-              }`}
-            >
-              <ShieldAlert className="h-3.5 w-3.5" />
-              Safety
-            </button>
           </div>
         )}
 
         {callToast && (
           <div className="mt-2.5 rounded-xl bg-slate-900 px-3 py-2 text-center text-xs font-medium text-white">
             Masked call connected to {ride.driver.name} (+92 ••• •••4812)
-          </div>
+</div>          
         )}
       </div>
 
