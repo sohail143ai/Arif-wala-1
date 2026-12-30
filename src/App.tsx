@@ -3145,7 +3145,7 @@ export default function App() {
               onPrimaryAction={handlePrimaryHeaderAction}
               onOpenTafseel={() => setShowTafseelModal(true)}
               hasActiveRide={userRole === 'customer' && Boolean(activeRide)}
-              isDriverOnline={isDriverOnline}
+              isDriverOnline={isDriverOnline} logoUrl={platformSettings?.logoUrl} appVersion={platformSettings?.appVersion}
             />
 
             {userRole === 'driver' ? (
