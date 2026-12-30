@@ -270,7 +270,7 @@ export function CustomerHomeBooking({
 
       <div className="px-3.5 pb-4 space-y-3.5">
         {servicePage && (<div className="mx-3.5 mt-3 rounded-3xl bg-emerald-600 p-4 text-white"><button type="button" onClick={() => setServicePage(null)} className="inline-flex min-h-[52px] items-center gap-2 rounded-full bg-white px-6 py-3 text-lg font-black text-emerald-800 shadow-lg active:scale-95">← Back · All services</button><h2 className="mt-2 text-3xl font-black leading-tight">{servicePage}</h2><p className="mt-1 text-sm font-semibold text-emerald-50">{servicePage === 'City Rides' ? 'Sheher ke andar car ride book karein — pickup, drop aur apna fare yahan set karein.' : servicePage === 'Auto Rickshaw' ? 'Auto Rickshaw book karein — sheher ke andar sasti sawari, pickup, drop aur fare yahan set karein.' : servicePage === 'Bike' ? 'Bike ride book karein — tez aur sasti sheher ki sawari, pickup, drop aur fare yahan set karein.' : servicePage === 'City to City' ? 'Ek sheher se doosre sheher ka safar book karein — route, date aur fare yahan set karein.' : servicePage === 'Couriers' ? 'Parcel aur documents bhejein — courier pickup aur drop ki detail yahan dein.' : 'Bhaari samaan aur cargo bhejein — freight booking ki detail yahan dein.'}</p></div>)} {!servicePage && (<> {/* 2-Column 5-Card Bento Grid */}
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className={composerOpen ? 'hidden' : 'grid grid-cols-2 gap-2.5'}>
           {/* Left tall card spanning 2 rows: City Rides */}
           {cityCarVehicles.length > 0 && (
           <button
