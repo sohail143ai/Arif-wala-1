@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'; import SafetyPanel from './SafetyPa
 import {
   Facebook,
   FileCheck2,
-  
+  Globe,
   GraduationCap,
   Instagram,
   LogOut,
@@ -110,8 +110,7 @@ export function DriverSideDrawer({
     },
     {
       id: 'city_to_city',
-      label: 'City to City',
-      Icon: 
+      label: 'City to City', Icon: Globe, 
       active: activeView === 'intercity' && !activeHub && !activePayment,
       onClick: () => {
         onSelectView('intercity');
