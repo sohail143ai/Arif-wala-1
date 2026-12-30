@@ -184,10 +184,9 @@ export const ADMIN_FALLBACK_RIDE_TYPES: EffectiveRideCategory[] = [
     subtitle: 'Beat traffic on two wheels',
     seats: '1 rider',
     capacity: 1,
-    baseFare: 80,
-    perKmRate: 25,
-    perMinRate: 45,
-    minFare: 120,
+    baseFare: 170,
+    perKmRate: 72,    perMinRate: 6,
+    minFare: 250,
     surgeCap: 1.8,
     active: true,
     category: 'city',
@@ -491,7 +490,7 @@ export function resolveEffectiveRideCategories(
   // Keep operational Freight / Intercity available if Admin has not defined them in rideTypes
   // (Courier uses Admin's courier rideType if one exists; otherwise falls back to freight logic).
   for (const fb of ADMIN_FALLBACK_RIDE_TYPES) {
-    if (!byKey.has(fb.key) && (fb.key === 'freight' || fb.key === 'intercity')) {
+    if (!byKey.has(fb.key) && ((fb.key === 'courier' || fb.key === 'freight') || fb.key === 'intercity')) {
       byKey.set(fb.key, fb);
     }
   }
@@ -587,7 +586,7 @@ export function isFareRuleInActiveWindow(
  * 7. commission = round(subtotal * commissionPercent / 100)
  * 8. driverNet = max(0, subtotal - commission)
  */
-export function calculateAdminFareEstimate(params: {
+export function formatAdminFareBreakdown(e: AdminFareEstimate): string { if (!(e.distanceKm > 0)) return 'Select destination to see distance fare breakdown'; const p = ['Base Rs. ' + Math.round(e.baseFare), e.distanceKm.toFixed(1) + ' km x Rs. ' + e.perKmRate + ' per km = Rs. ' + Math.round(e.distanceCharge)]; if (e.timeCharge > 0) p.push(Math.round(e.durationMin) + ' min x Rs. ' + e.perMinRate + ' per min = Rs. ' + Math.round(e.timeCharge)); if (e.extrasCharge > 0) p.push('Extras Rs. ' + Math.round(e.extrasCharge)); if (e.minFareApplied) p.push('Minimum fare Rs. ' + Math.round(e.minFare) + ' applied'); if (e.tax > 0) p.push('Tax Rs. ' + Math.round(e.tax)); return p.join(' + '); } export function calculateAdminFareEstimate(params: {
   category: EffectiveRideCategory;
   distanceKm: number;
   durationMin: number;
