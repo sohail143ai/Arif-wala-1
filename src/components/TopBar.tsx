@@ -11,7 +11,7 @@ interface TopBarProps {
   onPrimaryAction: () => void;
   onOpenTafseel?: () => void;
   hasActiveRide: boolean;
-  isDriverOnline: boolean;
+  isDriverOnline: boolean; logoUrl?: string; appVersion?: string;
 }
 
 const SECTION_TITLES: Record<AppSection, string> = {
@@ -30,7 +30,7 @@ export function TopBar({
   onOpenDrawer,
   onPrimaryAction,
   hasActiveRide,
-  isDriverOnline,
+  isDriverOnline, logoUrl, appVersion,
 }: TopBarProps) {
   const isDriverMode = userRole === 'driver';
 
@@ -55,8 +55,8 @@ export function TopBar({
           >
             <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg bg-[#0F172A] ring-1 ring-white/15">
               <img
-                src="/assets/aistudio/Screenshot_2026-12-22-17-06-02-14_ae33c6f1cf6771e633bcb779de95c7e0_19cbf66b.jpg"
-                alt="Arifwala PK logo"
+                src={logoUrl || "/assets/aistudio/Screenshot_2026-12-22-17-06-02-14_ae33c6f1cf6771e633bcb779de95c7e0_19cbf66b.jpg"}
+                alt={appVersion ? 'Arifwala PK logo v' + appVersion : 'Arifwala PK logo'} title={appVersion ? 'Version ' + appVersion : undefined}
                 className="h-full w-full scale-110 object-cover"
               />
             </span>
@@ -128,8 +128,8 @@ export function TopBar({
         >
           <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl bg-[#0F172A] shadow-sm ring-1 ring-slate-200 dark:ring-neutral-800">
             <img
-              src="/assets/aistudio/Screenshot_2026-12-22-17-06-02-14_ae33c6f1cf6771e633bcb779de95c7e0_19cbf66b.jpg"
-              alt="Arifwala PK logo"
+              src={logoUrl || "/assets/aistudio/Screenshot_2026-12-22-17-06-02-14_ae33c6f1cf6771e633bcb779de95c7e0_19cbf66b.jpg"}
+              alt={appVersion ? 'Arifwala PK logo v' + appVersion : 'Arifwala PK logo'} title={appVersion ? 'Version ' + appVersion : undefined}
               className="h-full w-full scale-110 object-cover"
             />
           </span>
