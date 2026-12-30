@@ -105,7 +105,7 @@ export const ADMIN_FALLBACK_PLATFORM_SETTINGS: PlatformSettings = {
  * Economy: 170 / 72 / 6 / min 250 / cap 2.0
  * Comfort: 220 / 90 / 35 / min 350 / cap 2.2
  * Business: 350 / 130 / 45 / min 600 / cap 2.5
- * Bike: 80 / 25 / 45 / min 120 / cap 1.8
+ * Bike: 80 / 25 / 3 / min 120 / cap 1.8
  * Auto Rickshaw: 120 / 45 / 45 / min 180 / cap 1.8
  *
  * Non-Admin operational fallbacks for freight/intercity (used only if no matching
@@ -183,10 +183,7 @@ export const ADMIN_FALLBACK_RIDE_TYPES: EffectiveRideCategory[] = [
     nameUr: 'بائیک',
     subtitle: 'Beat traffic on two wheels',
     seats: '1 rider',
-    capacity: 1,
-    baseFare: 170,
-    perKmRate: 72,    perMinRate: 6,
-    minFare: 250,
+    capacity: 1, baseFare: 80, perKmRate: 25, perMinRate: 3, minFare: 120,
     surgeCap: 1.8,
     active: true,
     category: 'city',
