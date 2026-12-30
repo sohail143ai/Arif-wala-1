@@ -486,7 +486,7 @@ export function RidesAndWalletPanel({
                             breakdown={r.fareBreakdown}
                             storedFare={r.storedFare}
                             agreedFare={r.agreedFare}
-                            offeredFare={r.offeredFare}
+                            offeredFare={r.offeredFare} distanceKm={r.distanceKm}
                           />
                         </div>
                       )}

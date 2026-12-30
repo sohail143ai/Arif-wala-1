@@ -191,6 +191,7 @@ export interface FareBreakdownSnapshot {
   subtotal: number;
   taxPercent: number;
   tax: number;
+  companyCutPercent?: number;
   total: number;
 }
 

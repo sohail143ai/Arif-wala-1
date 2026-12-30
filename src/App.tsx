@@ -2331,6 +2331,7 @@ export default function App() {
           subtotal: fareEstimate.subtotal,
           taxPercent: fareEstimate.taxPercent,
           tax: fareEstimate.tax,
+        companyCutPercent: fareEstimate.commissionPercent,
           total: fareEstimate.total,
         },
       };

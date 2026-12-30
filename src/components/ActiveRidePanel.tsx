@@ -471,7 +471,7 @@ export function ActiveRidePanel({
             <FareBreakdownDetails
               breakdown={ride.fareBreakdown}
               agreedFare={ride.agreedFare}
-              offeredFare={ride.offeredFare}
+              offeredFare={ride.offeredFare} distanceKm={ride.distanceKm}
             />
           </div>
           <div className="my-4 flex items-center justify-center gap-2">
