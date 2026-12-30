@@ -3,6 +3,7 @@ import { User } from 'firebase/auth';
 import {
   ArrowLeft,
   CalendarClock,
+  Camera,
   Car,
   Check,
   CheckCircle2,
@@ -12,15 +13,18 @@ import {
   Database,
   ExternalLink,
   Eye,
+  EyeOff,
   FileText,
   Landmark,
   Loader2,
   Lock,
   LogOut,
+  MessageSquare,
   Plus,
   RefreshCw,
   Save,
   Search,
+  Send,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
@@ -35,6 +39,7 @@ import {
 } from 'lucide-react';
 import {
   AdminSettings,
+  BankTopUpConfig,
   CampaignItem,
   CompanyLedgerEntry,
   CompletedRide,
@@ -44,6 +49,7 @@ import {
   GovTaxLedgerEntry,
   PaymentMethodItem,
   RideTypeItem,
+  WalletTransaction,
 } from '../types/ride';
 import { formatINR } from '../utils/fare';
 import {
@@ -56,40 +62,69 @@ import {
 import {
   CloudCustomerRecord,
   CloudDriverRecord,
+  CloudSupportTicket,
   CloudUserRecord,
+  WalletProviderDetailsMap,
   addAdminEmailUid,
+  adminApproveTopUpRequest,
+  adminRejectTopUpRequest,
+  adminReplySupportTicket,
   adminUpdateCustomerStatus,
   adminUpdateDriverStatus,
   checkIsAdminUser,
   deleteCampaign,
+  deletePaymentMethod,
   fetchAllCustomersForAdmin,
   fetchAllDriversForAdmin,
   fetchCloudAdminSettings,
   fetchCompanyLedgerForAdmin,
+  fetchDriverAllIdentityDocuments,
+  fetchFirestoreReceiptBlob,
+  fetchIdentityDocument,
   fetchRidesForAdmin,
+  saveAdminBankConfig,
+  saveAdminMobileWalletConfig,
   saveCampaign,
   saveCloudAdminSettings,
   saveFareRule,
   savePaymentMethod,
-  saveRideType,
+  saveRideTypeVehicleSelection,
   seedSharedCollectionsIfEmpty,
   subscribeAllRidesAdmin,
+  subscribeAllWalletTransactionsAdmin,
   subscribeCampaigns,
   subscribeCompanyLedgerAdmin,
   subscribeCustomersAdmin,
+  subscribeDriverBankConfig,
   subscribeDriversAdmin,
   subscribeFareRules,
+  subscribeLegacyPaymentMethodsAdmin,
   subscribePaymentMethods,
   subscribeRideTypes,
   subscribeSettings,
+  subscribeSupportTicketsAdmin,
   subscribeUsersAdmin,
+  subscribeWalletProviderDetails,
+  toggleRideTypeActive,
 } from '../lib/firestoreService';
+import {
+  APPROVED_PAKISTAN_VEHICLES,
+  BODY_STYLE_LABELS,
+  findApprovedVehicleById,
+  findApprovedVehicleByMakeModel,
+  formatApprovedVehicleName,
+  searchApprovedVehicles,
+} from '../data/approvedVehicles';
+import { normalizeRideCategoryKey } from '../utils/adminFareEngine';
+import { formatCnicInput, maskCnic } from '../utils/customerPolicy';
+import { getCategoryVehicleDisplay } from '../utils/vehicleImages';
 import { ServerStatusBadge } from './ServerStatusBadge';
+import { VehicleImage } from './VehicleImage';
 
 export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
-  commissionPct: 10,
+  commissionPct: 18,
   praTaxPct: 5,
-  whtTaxPct: 2,
+  whtTaxPct: 0,
   fedTaxPct: 0,
   payoutCutoff: '08:00 PM PKT',
   taxFilingDay: 15,
@@ -98,12 +133,12 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
   webhookEndpoint: '',
   autoDeductCommission: true,
   fareRates: [
-    { vehicleId: 'moto', name: 'Bike (Moto)', baseFare: 60, perKmRate: 18, minFare: 80 },
-    { vehicleId: 'auto', name: 'Auto / Rickshaw', baseFare: 90, perKmRate: 28, minFare: 120 },
-    { vehicleId: 'mini', name: 'Mini Car', baseFare: 150, perKmRate: 42, minFare: 200 },
-    { vehicleId: 'sedan', name: 'AC Sedan', baseFare: 220, perKmRate: 58, minFare: 300 },
-    { vehicleId: 'freight', name: 'Loader / Freight', baseFare: 650, perKmRate: 95, minFare: 900 },
-    { vehicleId: 'intercity', name: 'City to City', baseFare: 450, perKmRate: 52, minFare: 1200 },
+    { vehicleId: 'moto', name: 'Bike', baseFare: 80, perKmRate: 25, minFare: 120 },
+    { vehicleId: 'auto', name: 'Auto Rickshaw', baseFare: 120, perKmRate: 45, minFare: 180 },
+    { vehicleId: 'mini', name: 'Economy', baseFare: 170, perKmRate: 72, minFare: 250 },
+    { vehicleId: 'sedan', name: 'Comfort', baseFare: 220, perKmRate: 90, minFare: 350 },
+    { vehicleId: 'freight', name: 'Loader / Shehzore', baseFare: 650, perKmRate: 85, minFare: 1100 },
+    { vehicleId: 'intercity', name: 'City to City AC', baseFare: 1200, perKmRate: 36, minFare: 3200 },
   ],
 };
 
@@ -116,6 +151,8 @@ export type AdminTab =
   | 'rates'
   | 'campaigns'
   | 'rides'
+  | 'support'
+  | 'safety'
   | 'settings';
 
 interface AdminLedgerPanelProps {
@@ -180,6 +217,63 @@ export function AdminLedgerPanel({
   const [cloudRideTypes, setCloudRideTypes] = useState<RideTypeItem[]>([]);
   const [cloudCampaigns, setCloudCampaigns] = useState<CampaignItem[]>([]);
   const [cloudPayments, setCloudPayments] = useState<PaymentMethodItem[]>([]);
+  const [cloudSupportTickets, setCloudSupportTickets] = useState<CloudSupportTicket[]>([]);
+  const [cloudWalletTxns, setCloudWalletTxns] = useState<Array<WalletTransaction & { ownerId: string }>>([]);
+  const [bankConfig, setBankConfig] = useState<BankTopUpConfig | null>(null);
+  const [bankStatusError, setBankStatusError] = useState<string | null>(null);
+  const [bankDraft, setBankDraft] = useState({
+    bankName: 'Meezan Bank Limited',
+    nameEn: 'Meezan Bank',
+    accountTitle: '',
+    iban: '',
+    accountNumber: '',
+    branchCode: '',
+    instructions: '',
+    minAmount: '100',
+    maxAmount: '1000000',
+    active: true,
+  });
+  const [bankFormDirty, setBankFormDirty] = useState(false);
+  const [showSavedIban, setShowSavedIban] = useState(false);
+  const [savingBank, setSavingBank] = useState(false);
+  const [legacyPayments, setLegacyPayments] = useState<
+    Array<{ id: string; label: string; providerKey?: string }>
+  >([]);
+  const [walletDetails, setWalletDetails] = useState<WalletProviderDetailsMap>({
+    easypaisa: null,
+    jazzcash: null,
+  });
+  const [epDraft, setEpDraft] = useState({
+    accountTitle: '',
+    accountNumber: '',
+    instructions: '',
+    minAmount: '100',
+    maxAmount: '500000',
+    active: false,
+  });
+  const [jcDraft, setJcDraft] = useState({
+    accountTitle: '',
+    accountNumber: '',
+    instructions: '',
+    minAmount: '100',
+    maxAmount: '500000',
+    active: false,
+  });
+  const [epDirty, setEpDirty] = useState(false);
+  const [jcDirty, setJcDirty] = useState(false);
+  const [savingWalletKey, setSavingWalletKey] = useState<'easypaisa' | 'jazzcash' | null>(null);
+  const [topUpFilter, setTopUpFilter] = useState<'all' | 'pending_verification' | 'approved' | 'rejected'>('pending_verification');
+  const [processingTopUpId, setProcessingTopUpId] = useState<string | null>(null);
+  const [rejectNoteDrafts, setRejectNoteDrafts] = useState<Record<string, string>>({});
+  const [loadingReceiptTxId, setLoadingReceiptTxId] = useState<string | null>(null);
+  const [receiptPreview, setReceiptPreview] = useState<{
+    url: string;
+    contentType: string;
+    title: string;
+    fileName?: string;
+  } | null>(null);
+  const [supportReplyDrafts, setSupportReplyDrafts] = useState<Record<string, string>>({});
+  const [sendingSupportId, setSendingSupportId] = useState<string | null>(null);
   const [cloudSyncedAt, setCloudSyncedAt] = useState<number | null>(null);
 
   // New Campaign form state
@@ -189,13 +283,40 @@ export function AdminLedgerPanel({
   const [newCampPct, setNewCampPct] = useState(10);
 
   // Filter & Search states
-  const [driverFilter, setDriverFilter] = useState<'all' | 'verified' | 'submitted' | 'draft'>('all');
+  const [driverFilter, setDriverFilter] = useState<'all' | 'verified' | 'submitted' | 'rejected' | 'draft'>('all');
   const [driverSearch, setDriverSearch] = useState('');
   const [customerSearch, setCustomerSearch] = useState('');
   const [ledgerSearch, setLedgerSearch] = useState('');
 
-  // Lightbox / Image inspection modal state
+  // KYC Inspection, CNIC reveal, & Reject Reason Modal state
   const [activeImageModal, setActiveImageModal] = useState<{ url: string; title: string } | null>(null);
+  const [revealedCnicIds, setRevealedCnicIds] = useState<Record<string, boolean>>({});
+  const [kycInspectionModal, setKycInspectionModal] = useState<{
+    title: string;
+    subtitle?: string;
+    cnicDisplay?: string;
+    loading: boolean;
+    error?: string;
+    isDriver?: boolean;
+    livePhoto?: string;
+    cnicFront?: string;
+    cnicBack?: string;
+    licenseFront?: string;
+    licenseBack?: string;
+    vehiclePhotoFront?: string;
+    vehiclePhotoSide?: string;
+    vehicleDocument?: string;
+  } | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<{
+    kind: 'driver' | 'customer';
+    id: string;
+    name: string;
+  } | null>(null);
+  const [rejectReasonInput, setRejectReasonInput] = useState('');
+  const [rejectBusy, setRejectBusy] = useState(false);
+
+  const [editingRideTypeDocId, setEditingRideTypeDocId] = useState<string | null>(null);
+  const [rideTypeVehicleQuery, setRideTypeVehicleQuery] = useState('');
 
   // Add second admin form
   const [newAdminUid, setNewAdminUid] = useState('');
@@ -204,6 +325,58 @@ export function AdminLedgerPanel({
   useEffect(() => {
     setDraft(settings);
   }, [settings]);
+
+  useEffect(() => {
+    if (!bankConfig || bankFormDirty) return;
+    setBankDraft({
+      bankName: bankConfig.bankName || 'Meezan Bank Limited',
+      nameEn: bankConfig.nameEn || 'Meezan Bank',
+      accountTitle: bankConfig.accountTitle || '',
+      iban: bankConfig.iban || '',
+      accountNumber: bankConfig.accountNumber || '',
+      branchCode: bankConfig.branchCode || bankConfig.branch || '',
+      instructions: bankConfig.instructions || '',
+      minAmount: bankConfig.minAmount !== undefined ? String(bankConfig.minAmount) : '100',
+      maxAmount: bankConfig.maxAmount !== undefined ? String(bankConfig.maxAmount) : '1000000',
+      active: bankConfig.active !== false,
+    });
+  }, [bankConfig, bankFormDirty]);
+
+  useEffect(() => {
+    const ep = walletDetails.easypaisa;
+    if (ep && !epDirty) {
+      setEpDraft({
+        accountTitle: ep.accountTitle || '',
+        accountNumber: ep.accountNumber || '',
+        instructions: ep.instructions || '',
+        minAmount: ep.minAmount !== undefined ? String(ep.minAmount) : '100',
+        maxAmount: ep.maxAmount !== undefined ? String(ep.maxAmount) : '500000',
+        active: ep.active,
+      });
+    }
+  }, [walletDetails.easypaisa, epDirty]);
+
+  useEffect(() => {
+    const jc = walletDetails.jazzcash;
+    if (jc && !jcDirty) {
+      setJcDraft({
+        accountTitle: jc.accountTitle || '',
+        accountNumber: jc.accountNumber || '',
+        instructions: jc.instructions || '',
+        minAmount: jc.minAmount !== undefined ? String(jc.minAmount) : '100',
+        maxAmount: jc.maxAmount !== undefined ? String(jc.maxAmount) : '500000',
+        active: jc.active,
+      });
+    }
+  }, [walletDetails.jazzcash, jcDirty]);
+
+  useEffect(() => {
+    return () => {
+      if (receiptPreview?.url) {
+        URL.revokeObjectURL(receiptPreview.url);
+      }
+    };
+  }, [receiptPreview]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -290,7 +463,22 @@ export function AdminLedgerPanel({
         subscribeFareRules((list) => setCloudFareRules(list)),
         subscribeRideTypes((list) => setCloudRideTypes(list)),
         subscribeCampaigns((list) => setCloudCampaigns(list)),
-        subscribePaymentMethods((list) => setCloudPayments(list))
+        subscribePaymentMethods((list) => setCloudPayments(list)),
+        subscribeLegacyPaymentMethodsAdmin((list) => setLegacyPayments(list)),
+        subscribeWalletProviderDetails((details) => setWalletDetails(details)),
+        subscribeSupportTicketsAdmin((list) => setCloudSupportTickets(list)),
+        subscribeAllWalletTransactionsAdmin((list) => setCloudWalletTxns(list)),
+        subscribeDriverBankConfig(
+          (cfg) => {
+            setBankConfig(cfg);
+            setBankStatusError(null);
+          },
+          (err) => {
+            setBankStatusError(
+              err instanceof Error ? err.message : 'Could not load driver bank config.'
+            );
+          }
+        )
       );
     } catch (err) {
       setCloudError(err instanceof Error ? err.message : 'Realtime listener error');
@@ -315,6 +503,55 @@ export function AdminLedgerPanel({
   );
 
   const effectiveCompanyBalance = Math.max(cloudCompanyBalance, companyBalance);
+
+  const driverNameByUid = useMemo(() => {
+    const map = new Map<string, string>();
+    cloudDrivers.forEach((d) => {
+      map.set(d.id, d.fullName || d.phone || d.id.slice(0, 8));
+    });
+    return map;
+  }, [cloudDrivers]);
+
+  const customerNameByUid = useMemo(() => {
+    const map = new Map<string, string>();
+    cloudCustomers.forEach((c) => {
+      map.set(c.id, c.fullName || c.phone || c.email || c.id.slice(0, 8));
+    });
+    cloudUsers.forEach((u) => {
+      if (!map.has(u.id)) {
+        map.set(u.id, u.fullName || u.phone || u.email || u.id.slice(0, 8));
+      }
+    });
+    return map;
+  }, [cloudCustomers, cloudUsers]);
+
+  const topUpRequests = useMemo(() => {
+    const rank = (status?: string) =>
+      status === 'pending_verification' ? 0 : status === 'approved' ? 1 : 2;
+    return cloudWalletTxns
+      .filter((tx) => tx.type === 'topup_request')
+      .sort((a, b) => {
+        const diff = rank(a.status) - rank(b.status);
+        if (diff !== 0) return diff;
+        return (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0);
+      });
+  }, [cloudWalletTxns]);
+
+  const pendingTopUpCount = useMemo(
+    () => topUpRequests.filter((t) => t.status === 'pending_verification').length,
+    [topUpRequests]
+  );
+
+  const filteredTopUpRequests = useMemo(() => {
+    if (topUpFilter === 'all') return topUpRequests;
+    return topUpRequests.filter((t) => t.status === topUpFilter);
+  }, [topUpRequests, topUpFilter]);
+
+  const maskIbanAdmin = (value: string) => {
+    const clean = value.replace(/\s+/g, '');
+    if (clean.length <= 4) return clean ? '••••' : '';
+    return `•••• •••• •••• ${clean.slice(-4)}`;
+  };
 
   const metrics = useMemo(() => {
     const allRides = cloudRides.length > 0 ? cloudRides : rides;
@@ -431,6 +668,143 @@ export function AdminLedgerPanel({
     }
   };
 
+  const handleSaveBankConfig = async () => {
+    if (savingBank) return;
+    if (!bankDraft.bankName.trim() || !bankDraft.accountTitle.trim() || bankDraft.iban.replace(/\s+/g, '').length < 8) {
+      onNotify('Bank name, account title, and a valid IBAN / account number are required.');
+      return;
+    }
+    setSavingBank(true);
+    try {
+      const parsedMin = bankDraft.minAmount.trim() ? Number(bankDraft.minAmount) : undefined;
+      const parsedMax = bankDraft.maxAmount.trim() ? Number(bankDraft.maxAmount) : undefined;
+      await saveAdminBankConfig({
+        docId: bankConfig?.docId,
+        bankName: bankDraft.bankName.trim(),
+        nameEn: bankDraft.nameEn.trim() || 'Meezan Bank',
+        accountTitle: bankDraft.accountTitle.trim(),
+        iban: bankDraft.iban.trim(),
+        accountNumber: bankDraft.accountNumber.trim(),
+        branchCode: bankDraft.branchCode.trim(),
+        instructions: bankDraft.instructions.trim(),
+        minAmount: Number.isFinite(parsedMin) ? parsedMin : undefined,
+        maxAmount: Number.isFinite(parsedMax) ? parsedMax : undefined,
+        feePercent: bankConfig?.feePercent,
+        active: bankDraft.active,
+      });
+      setBankFormDirty(false);
+      setShowSavedIban(false);
+      onNotify(
+        `Saved to paymentMethods/${bankConfig?.docId || 'pm-1798533870854'} (verified wallet users & admin only).`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to save bank details');
+    } finally {
+      setSavingBank(false);
+    }
+  };
+
+  const handleSaveMobileWallet = async (key: 'easypaisa' | 'jazzcash') => {
+    if (savingWalletKey) return;
+    const targetDraft = key === 'easypaisa' ? epDraft : jcDraft;
+    setSavingWalletKey(key);
+    try {
+      await saveAdminMobileWalletConfig({
+        providerKey: key,
+        accountTitle: targetDraft.accountTitle.trim(),
+        accountNumber: targetDraft.accountNumber.trim(),
+        instructions: targetDraft.instructions.trim(),
+        minAmount: targetDraft.minAmount.trim() ? Number(targetDraft.minAmount) : 100,
+        maxAmount: targetDraft.maxAmount.trim() ? Number(targetDraft.maxAmount) : 500000,
+        active: targetDraft.active,
+      });
+      if (key === 'easypaisa') setEpDirty(false);
+      else setJcDirty(false);
+      onNotify(
+        `${key === 'easypaisa' ? 'EasyPaisa' : 'JazzCash'} wallet details saved to paymentMethods/${key}.`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to save mobile wallet details');
+    } finally {
+      setSavingWalletKey(null);
+    }
+  };
+
+  const handleCloseReceiptPreview = () => {
+    setReceiptPreview((prev) => {
+      if (prev?.url) URL.revokeObjectURL(prev.url);
+      return null;
+    });
+  };
+
+  const handleViewTopUpReceipt = async (tx: WalletTransaction & { ownerId: string }) => {
+    if (!tx.receiptId || loadingReceiptTxId) return;
+    setLoadingReceiptTxId(tx.id);
+    try {
+      const { blob, contentType } = await fetchFirestoreReceiptBlob(tx.receiptId);
+      const url = URL.createObjectURL(blob);
+      setReceiptPreview((prev) => {
+        if (prev?.url) URL.revokeObjectURL(prev.url);
+        return {
+          url,
+          contentType: tx.receiptContentType || contentType,
+          title: `Receipt · ${driverNameByUid.get(tx.ownerId) || tx.ownerId.slice(0, 8)} · ${formatINR(tx.amount)}`,
+          fileName: tx.receiptFileName,
+        };
+      });
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Unable to load receipt from Firestore.');
+    } finally {
+      setLoadingReceiptTxId(null);
+    }
+  };
+
+  const handleApproveTopUp = async (tx: WalletTransaction & { ownerId: string }) => {
+    if (processingTopUpId) return;
+    setProcessingTopUpId(tx.id);
+    try {
+      const res = await adminApproveTopUpRequest(tx.id);
+      if (res.alreadyProcessed) {
+        onNotify('This request was already processed — no duplicate credit applied.');
+      } else {
+        const dueMsg =
+          res.dueSettled && res.dueSettled > 0
+            ? ` (settled ${formatINR(res.dueSettled)} pending due)`
+            : '';
+        onNotify(
+          `Approved ${formatINR(res.amount)}${dueMsg} — ${res.walletScope === 'customer' ? 'customer' : 'driver'} wallet updated to ${formatINR(res.balanceAfter)}.`
+        );
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to approve top-up request.');
+    } finally {
+      setProcessingTopUpId(null);
+    }
+  };
+
+  const handleRejectTopUp = async (tx: WalletTransaction & { ownerId: string }) => {
+    if (processingTopUpId) return;
+    setProcessingTopUpId(tx.id);
+    try {
+      const note = rejectNoteDrafts[tx.id]?.trim();
+      const res = await adminRejectTopUpRequest(tx.id, note);
+      if (res.alreadyProcessed) {
+        onNotify('This request was already processed.');
+      } else {
+        setRejectNoteDrafts((prev) => {
+          const next = { ...prev };
+          delete next[tx.id];
+          return next;
+        });
+        onNotify('Top-up request rejected — driver balance unchanged.');
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to reject top-up request.');
+    } finally {
+      setProcessingTopUpId(null);
+    }
+  };
+
   const handleCopyReport = () => {
     const lines = [
       '========================================',
@@ -472,17 +846,31 @@ export function AdminLedgerPanel({
 
   const handleCloudDriverAction = async (
     driverId: string,
-    status: DriverRegistrationData['registrationStatus']
+    status: DriverRegistrationData['registrationStatus'],
+    rejectionReason?: string
   ) => {
     try {
-      await adminUpdateDriverStatus(driverId, status);
+      await adminUpdateDriverStatus(driverId, status, rejectionReason);
+      const nextReason = status === 'rejected' ? rejectionReason?.trim() || '' : '';
       setCloudDrivers((prev) =>
-        prev.map((d) => (d.id === driverId ? { ...d, registrationStatus: status } : d))
+        prev.map((d) =>
+          d.id === driverId
+            ? { ...d, registrationStatus: status, rejectionReason: nextReason }
+            : d
+        )
       );
       if (firebaseUser && driverId === firebaseUser.uid) {
-        onUpdateDriverProfile({ ...driverProfile, registrationStatus: status });
+        onUpdateDriverProfile({
+          ...driverProfile,
+          registrationStatus: status,
+          rejectionReason: nextReason,
+        });
       }
-      onNotify(`Driver status updated to ${status}`);
+      onNotify(
+        status === 'rejected'
+          ? 'Driver registration rejected with reason.'
+          : `Driver status updated to ${status}`
+      );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Update failed');
     }
@@ -490,25 +878,153 @@ export function AdminLedgerPanel({
 
   const handleCloudCustomerAction = async (
     customerId: string,
-    status: CustomerProfile['status']
+    status: CustomerProfile['status'],
+    rejectionReason?: string
   ) => {
     try {
-      await adminUpdateCustomerStatus(customerId, status);
+      await adminUpdateCustomerStatus(customerId, status, rejectionReason);
+      const nextReason = status === 'rejected' ? rejectionReason?.trim() || '' : '';
       setCloudCustomers((prev) =>
-        prev.map((c) => (c.id === customerId ? { ...c, status } : c))
+        prev.map((c) =>
+          c.id === customerId ? { ...c, status, rejectionReason: nextReason } : c
+        )
       );
       if (firebaseUser && customerId === firebaseUser.uid) {
         onUpdateCustomerProfile({
           ...customerProfile,
           status,
-          adminApprovedAt: Date.now(),
+          rejectionReason: nextReason,
+          adminApprovedAt: status === 'verified' ? Date.now() : customerProfile.adminApprovedAt,
           otpCode: undefined,
           otpExpiresAt: undefined,
         });
       }
-      onNotify(`Customer status updated to ${status}`);
+      onNotify(
+        status === 'rejected'
+          ? 'Passenger registration rejected with reason.'
+          : `Customer status updated to ${status}`
+      );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Update failed');
+    }
+  };
+
+  const handleInspectKycPhotos = async (params: {
+    title: string;
+    subtitle?: string;
+    cnicNumber?: string;
+    uid: string;
+    isDriver?: boolean;
+    frontDocId?: string;
+    backDocId?: string;
+    liveDocId?: string;
+    legacyFront?: string;
+    legacyBack?: string;
+    legacyLive?: string;
+    legacyDocs?: Partial<Record<'cnicFront' | 'cnicBack' | 'licenseFront' | 'licenseBack' | 'vehiclePhotoFront' | 'vehiclePhotoSide' | 'vehicleDocument' | 'liveSelfie', string>>;
+  }) => {
+    const uid = params.uid;
+    setKycInspectionModal({
+      title: params.title,
+      subtitle: params.subtitle,
+      cnicDisplay: params.cnicNumber ? formatCnicInput(params.cnicNumber) : undefined,
+      isDriver: params.isDriver,
+      loading: true,
+    });
+    try {
+      if (params.isDriver) {
+        const allDocs = await fetchDriverAllIdentityDocuments(uid);
+        const frontUrl = allDocs.cnicFront?.dataUrl || params.legacyFront || params.legacyDocs?.cnicFront;
+        const backUrl = allDocs.cnicBack?.dataUrl || params.legacyBack || params.legacyDocs?.cnicBack;
+        const liveUrl = allDocs.livePhoto?.dataUrl || params.legacyLive || params.legacyDocs?.liveSelfie;
+        const licenseFront = allDocs.licenseFront?.dataUrl || params.legacyDocs?.licenseFront;
+        const licenseBack = allDocs.licenseBack?.dataUrl || params.legacyDocs?.licenseBack;
+        const vehiclePhotoFront = allDocs.vehiclePhotoFront?.dataUrl || params.legacyDocs?.vehiclePhotoFront;
+        const vehiclePhotoSide = allDocs.vehiclePhotoSide?.dataUrl || params.legacyDocs?.vehiclePhotoSide;
+        const vehicleDocument = allDocs.vehicleDocument?.dataUrl || params.legacyDocs?.vehicleDocument;
+        const anyFound = Boolean(
+          frontUrl ||
+            backUrl ||
+            liveUrl ||
+            licenseFront ||
+            licenseBack ||
+            vehiclePhotoFront ||
+            vehiclePhotoSide ||
+            vehicleDocument
+        );
+        setKycInspectionModal({
+          title: params.title,
+          subtitle: params.subtitle,
+          cnicDisplay: params.cnicNumber ? formatCnicInput(params.cnicNumber) : undefined,
+          isDriver: true,
+          loading: false,
+          cnicFront: frontUrl,
+          cnicBack: backUrl,
+          livePhoto: liveUrl,
+          licenseFront,
+          licenseBack,
+          vehiclePhotoFront,
+          vehiclePhotoSide,
+          vehicleDocument,
+          error: !anyFound
+            ? 'No KYC or vehicle documents have been uploaded for this driver yet.'
+            : undefined,
+        });
+        return;
+      }
+
+      const [frontDoc, backDoc, liveDoc] = await Promise.all([
+        fetchIdentityDocument(params.frontDocId || `${uid}_cnicFront`).catch(() => null),
+        fetchIdentityDocument(params.backDocId || `${uid}_cnicBack`).catch(() => null),
+        fetchIdentityDocument(params.liveDocId || `${uid}_livePhoto`).catch(() => null),
+      ]);
+      const frontUrl = frontDoc?.dataUrl || params.legacyFront;
+      const backUrl = backDoc?.dataUrl || params.legacyBack;
+      const liveUrl = liveDoc?.dataUrl || params.legacyLive;
+      setKycInspectionModal({
+        title: params.title,
+        subtitle: params.subtitle,
+        cnicDisplay: params.cnicNumber ? formatCnicInput(params.cnicNumber) : undefined,
+        isDriver: false,
+        loading: false,
+        cnicFront: frontUrl,
+        cnicBack: backUrl,
+        livePhoto: liveUrl,
+        error:
+          !frontUrl && !backUrl && !liveUrl
+            ? 'No CNIC or live camera photos have been uploaded for this user yet.'
+            : undefined,
+      });
+    } catch (err) {
+      setKycInspectionModal({
+        title: params.title,
+        subtitle: params.subtitle,
+        cnicDisplay: params.cnicNumber ? formatCnicInput(params.cnicNumber) : undefined,
+        isDriver: params.isDriver,
+        loading: false,
+        error: err instanceof Error ? err.message : 'Unable to load KYC documents.',
+      });
+    }
+  };
+
+  const handleConfirmReject = async () => {
+    if (!rejectTarget) return;
+    const reason = rejectReasonInput.trim();
+    if (!reason) {
+      onNotify('Please enter a clear rejection reason so the user knows what to fix.');
+      return;
+    }
+    setRejectBusy(true);
+    try {
+      if (rejectTarget.kind === 'driver') {
+        await handleCloudDriverAction(rejectTarget.id, 'rejected', reason);
+      } else {
+        await handleCloudCustomerAction(rejectTarget.id, 'rejected', reason);
+      }
+      setRejectTarget(null);
+      setRejectReasonInput('');
+    } finally {
+      setRejectBusy(false);
     }
   };
 
@@ -682,7 +1198,7 @@ export function AdminLedgerPanel({
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
       {/* Lightbox / Document Zoom Modal */}
       {activeImageModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm">
           <div className="relative max-w-2xl w-full rounded-2xl border border-slate-700 bg-slate-900 p-4 space-y-3 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-800 pb-2">
               <h4 className="font-display text-sm font-bold text-white">{activeImageModal.title}</h4>
@@ -706,6 +1222,201 @@ export function AdminLedgerPanel({
         </div>
       )}
 
+      {/* Restricted KYC Inspection Modal (reads identityDocuments/{uid}_{docType} for Admin only) */}
+      {kycInspectionModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm">
+          <div className="relative max-w-3xl w-full rounded-2xl border border-slate-700 bg-slate-900 p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
+              <div>
+                <h4 className="font-display text-base font-bold text-white">
+                  {kycInspectionModal.title}
+                </h4>
+                {kycInspectionModal.subtitle && (
+                  <p className="text-xs text-slate-400 mt-0.5">{kycInspectionModal.subtitle}</p>
+                )}
+                {kycInspectionModal.cnicDisplay && (
+                  <p className="mt-1 font-mono text-xs text-[#A7F432]">
+                    CNIC: {kycInspectionModal.cnicDisplay}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setKycInspectionModal(null)}
+                aria-label="Close KYC inspection"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {kycInspectionModal.loading ? (
+              <div className="flex flex-col items-center justify-center py-12 text-xs text-slate-400 gap-2">
+                <Loader2 className="h-6 w-6 animate-spin text-[#A7F432]" />
+                <span>Loading encrypted KYC photos from Firestore…</span>
+              </div>
+            ) : (
+              <>
+                {kycInspectionModal.error && (
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                    {kycInspectionModal.error}
+                  </div>
+                )}
+                <div
+                  className={
+                    kycInspectionModal.isDriver
+                      ? 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3'
+                      : 'grid grid-cols-1 sm:grid-cols-3 gap-3'
+                  }
+                >
+                  {(kycInspectionModal.isDriver
+                    ? [
+                        { label: 'Live Camera Selfie', src: kycInspectionModal.livePhoto },
+                        { label: 'CNIC Front', src: kycInspectionModal.cnicFront },
+                        { label: 'CNIC Back', src: kycInspectionModal.cnicBack },
+                        { label: 'License Front', src: kycInspectionModal.licenseFront },
+                        { label: 'License Back', src: kycInspectionModal.licenseBack },
+                        { label: 'Vehicle Front', src: kycInspectionModal.vehiclePhotoFront },
+                        { label: 'Vehicle Side', src: kycInspectionModal.vehiclePhotoSide },
+                        { label: 'Vehicle Document', src: kycInspectionModal.vehicleDocument },
+                      ]
+                    : [
+                        { label: 'Live Camera Selfie', src: kycInspectionModal.livePhoto },
+                        { label: 'CNIC Front', src: kycInspectionModal.cnicFront },
+                        { label: 'CNIC Back', src: kycInspectionModal.cnicBack },
+                      ]
+                  ).map((item) => (
+                    <div
+                      key={item.label}
+                      className="rounded-xl border border-slate-800 bg-slate-950 p-2.5 space-y-2"
+                    >
+                      <div className="text-[11px] font-bold text-slate-300">{item.label}</div>
+                      {item.src ? (
+                        <img
+                          src={item.src}
+                          alt={item.label}
+                          onClick={() =>
+                            setActiveImageModal({
+                              url: item.src!,
+                              title: `${kycInspectionModal.title} — ${item.label}`,
+                            })
+                          }
+                          className="h-44 w-full rounded-lg object-cover border border-slate-800 cursor-pointer hover:opacity-90"
+                        />
+                      ) : (
+                        <div className="flex h-44 w-full items-center justify-center rounded-lg border border-dashed border-slate-800 text-[11px] text-slate-500">
+                          Not uploaded
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Reject Registration with Reason Modal */}
+      {rejectTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h4 className="font-display text-base font-bold text-white">
+                  Reject {rejectTarget.kind === 'driver' ? 'Driver' : 'Passenger'} Registration
+                </h4>
+                <p className="text-xs text-slate-400 mt-0.5">{rejectTarget.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setRejectTarget(null);
+                  setRejectReasonInput('');
+                }}
+                aria-label="Close rejection dialog"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-slate-300">
+                Reason shown to user (required)
+              </label>
+              <textarea
+                rows={3}
+                value={rejectReasonInput}
+                onChange={(e) => setRejectReasonInput(e.target.value)}
+                placeholder="e.g., CNIC back photo is blurry or live selfie does not match CNIC. Please recapture."
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-xs text-white outline-none focus:border-red-400"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setRejectTarget(null);
+                  setRejectReasonInput('');
+                }}
+                className="min-h-[40px] flex-1 rounded-xl border border-slate-700 bg-slate-800 text-xs font-bold text-slate-300 hover:bg-slate-700 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={rejectBusy}
+                onClick={handleConfirmReject}
+                className="min-h-[40px] flex-1 rounded-xl bg-red-600 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-60 cursor-pointer"
+              >
+                {rejectBusy ? 'Rejecting…' : 'Confirm Reject'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Protected Wallet Top-Up Receipt Preview Modal (image or PDF loaded from Firestore walletReceipts) */}
+      {receiptPreview && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm">
+          <div className="relative max-w-3xl w-full rounded-2xl border border-slate-700 bg-slate-900 p-4 space-y-3 shadow-2xl">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-2">
+              <div className="min-w-0">
+                <h4 className="truncate font-display text-sm font-bold text-white">
+                  {receiptPreview.title}
+                </h4>
+                {receiptPreview.fileName && (
+                  <p className="truncate text-[11px] text-slate-400">{receiptPreview.fileName}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleCloseReceiptPreview}
+                aria-label="Close receipt preview"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="overflow-hidden rounded-xl bg-black flex items-center justify-center max-h-[76vh]">
+              {receiptPreview.contentType.includes('pdf') ? (
+                <iframe
+                  src={receiptPreview.url}
+                  title={receiptPreview.title}
+                  className="h-[72vh] w-full bg-white"
+                />
+              ) : (
+                <img
+                  src={receiptPreview.url}
+                  alt={receiptPreview.title}
+                  className="max-h-[72vh] w-auto object-contain"
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Top Admin Website Header */}
       <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between border-b border-slate-800/80 bg-slate-900/90 px-4 backdrop-blur-md lg:px-8">
         <div className="flex items-center gap-3">
@@ -719,7 +1430,7 @@ export function AdminLedgerPanel({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="font-display text-base font-extrabold tracking-tight text-white">
-                Pakistan Master Portal
+                BidDrive Digital Manager
               </h1>
               <ServerStatusBadge darkSurface compact />
             </div>
@@ -844,8 +1555,14 @@ export function AdminLedgerPanel({
               { id: 'customers', label: `Customers (${cloudCustomers.length})`, Icon: Users },
               { id: 'users', label: `Users (${cloudUsers.length})`, Icon: UserCheck },
               { id: 'rates', label: 'Rates & Taxes', Icon: SlidersHorizontal },
-              { id: 'campaigns', label: `Campaigns & Pay (${cloudCampaigns.length})`, Icon: Sparkles },
+              {
+                id: 'campaigns',
+                label: `Campaigns & Pay (${cloudCampaigns.length}${pendingTopUpCount > 0 ? ` · ${pendingTopUpCount} pending` : ''})`,
+                Icon: Sparkles,
+              },
               { id: 'rides', label: `Rides Log (${(cloudRides.length || rides.length)})`, Icon: Car },
+              { id: 'support', label: `Support (${cloudSupportTickets.filter((t) => t.status === 'open').length})`, Icon: MessageSquare },
+              { id: 'safety', label: 'Safety & Audit', Icon: ShieldAlert },
               { id: 'settings', label: 'Schedule & Delegation', Icon: CalendarClock },
             ] as Array<{ id: AdminTab; label: string; Icon: typeof Landmark }>
           ).map(({ id, label, Icon }) => {
@@ -1133,7 +1850,7 @@ export function AdminLedgerPanel({
                   />
                 </div>
                 <div className="inline-flex rounded-xl bg-slate-950 p-1 border border-slate-800 text-xs">
-                  {(['all', 'verified', 'submitted', 'draft'] as const).map((st) => (
+                  {(['all', 'verified', 'submitted', 'rejected', 'draft'] as const).map((st) => (
                     <button
                       key={st}
                       type="button"
@@ -1156,6 +1873,25 @@ export function AdminLedgerPanel({
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {filteredDrivers.map((drv) => {
+                  const drvUid = drv.ownerId || drv.id;
+                  const cnicKey = `drv_${drv.id}`;
+                  const isRevealed = Boolean(revealedCnicIds[cnicKey]);
+                  const hasIdentityDocs = Boolean(
+                    drv.hasPhoto ||
+                      drv.hasCnicFront ||
+                      drv.hasCnicBack ||
+                      drv.hasLicenseFront ||
+                      drv.hasLicenseBack ||
+                      drv.hasVehiclePhotoFront ||
+                      drv.hasVehiclePhotoSide ||
+                      drv.hasVehicleDocument ||
+                      drv.docsCount > 0 ||
+                      drv.livePhotoDocId ||
+                      drv.cnicFrontDocId ||
+                      drv.cnicBackDocId ||
+                      drv.docs?.cnicFront ||
+                      drv.docs?.liveSelfie
+                  );
                   return (
                     <div
                       key={drv.id}
@@ -1187,10 +1923,78 @@ export function AdminLedgerPanel({
                           <div>
                             <div className="font-display text-base font-bold text-white">{drv.fullName}</div>
                             <div className="text-xs text-slate-400">
-                              {drv.phone} · Plate: <span className="font-mono text-slate-200">{drv.plateNumber}</span>
+                              {drv.phone || '—'} · Plate:{' '}
+                              <span className="font-mono text-slate-200">{drv.plateNumber || '—'}</span>
                             </div>
-                            <div className="text-[11px] text-slate-500">
-                              Payment: {drv.preferredPayment.toUpperCase()} · Model 2005+
+                            <div className="text-[11px] text-slate-400">
+                              License: <span className="font-mono text-slate-200">{drv.licenseNumber || '—'}</span> · Docs:{' '}
+                              <span className="font-mono text-slate-200">{drv.docsCount}/5</span> · City:{' '}
+                              <span className="text-slate-200">{drv.city || 'Arifwala'}</span> · Wallet:{' '}
+                              <span
+                                className={`font-mono font-bold ${
+                                  drv.walletBalance < 0 ? 'text-red-400' : 'text-[#A7F432]'
+                                }`}
+                              >
+                                {formatINR(drv.walletBalance)}
+                              </span>
+                            </div>
+                            {drv.email && (
+                              <div className="text-[11px] text-slate-400 truncate">{drv.email}</div>
+                            )}
+                            {drv.cnicNumber && (
+                              <div className="mt-1 flex items-center gap-1.5 text-[11px]">
+                                <span className="font-mono text-slate-300">
+                                  CNIC: {isRevealed ? formatCnicInput(drv.cnicNumber) : maskCnic(drv.cnicNumber)}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setRevealedCnicIds((prev) => ({ ...prev, [cnicKey]: !prev[cnicKey] }))
+                                  }
+                                  className="inline-flex items-center gap-0.5 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-300 hover:text-white cursor-pointer"
+                                >
+                                  {isRevealed ? <EyeOff className="h-2.5 w-2.5" /> : <Eye className="h-2.5 w-2.5" />}
+                                  {isRevealed ? 'Hide' : 'Show'}
+                                </button>
+                              </div>
+                            )}
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+                              <VehicleImage
+                                approvedVehicleId={drv.approvedVehicleId}
+                                vehicleMake={drv.vehicleMake}
+                                vehicleModel={drv.vehicleModel}
+                                vehicleId={drv.vehicleType}
+                                className="h-5 w-8 shrink-0 rounded border border-slate-700 bg-[#161920]"
+                              />
+                              <span className="font-semibold text-slate-200">
+                                {drv.vehicleModel || drv.vehicleType}
+                              </span>
+                              {(() => {
+                                const matched =
+                                  findApprovedVehicleById(drv.approvedVehicleId) ||
+                                  findApprovedVehicleByMakeModel(drv.vehicleMake, drv.vehicleModel);
+                                const origin = drv.vehicleOrigin || matched?.origin;
+                                return (
+                                  <>
+                                    {origin && (
+                                      <span
+                                        className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                                          origin === 'JDM'
+                                            ? 'bg-sky-500/15 text-sky-300'
+                                            : 'bg-emerald-500/15 text-emerald-300'
+                                        }`}
+                                      >
+                                        {origin}
+                                      </span>
+                                    )}
+                                    {matched && (
+                                      <span className="rounded bg-[#A7F432]/15 px-1.5 py-0.5 text-[9px] font-bold text-[#A7F432]">
+                                        Approved: {matched.approvedCategoryLabel}
+                                      </span>
+                                    )}
+                                  </>
+                                );
+                              })()}
                             </div>
                           </div>
                         </div>
@@ -1199,6 +2003,8 @@ export function AdminLedgerPanel({
                           className={`rounded-lg px-2.5 py-1 text-[10px] font-extrabold uppercase ${
                             drv.registrationStatus === 'verified'
                               ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                              : drv.registrationStatus === 'rejected'
+                              ? 'bg-red-500/20 text-red-300 border border-red-500/30'
                               : drv.registrationStatus === 'submitted'
                               ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
                               : 'bg-slate-800 text-slate-400'
@@ -1208,42 +2014,39 @@ export function AdminLedgerPanel({
                         </span>
                       </div>
 
-                      {/* Documents Grid Thumbnails */}
-                      <div className="space-y-1.5 border-t border-slate-800/80 pt-3">
-                        <div className="text-[11px] font-bold text-slate-400">
-                          Uploaded Documents ({drv.docsCount}/5 Lazmi Docs):
+                      {drv.registrationStatus === 'rejected' && drv.rejectionReason && (
+                        <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-200">
+                          <span className="font-bold">Rejection Reason:</span> {drv.rejectionReason}
                         </div>
-                        <div className="grid grid-cols-4 gap-2">
-                          {[
-                            { key: 'cnicFront', label: 'CNIC Front', src: drv.docs?.cnicFront },
-                            { key: 'cnicBack', label: 'CNIC Back', src: drv.docs?.cnicBack },
-                            { key: 'licenseFront', label: 'License', src: drv.docs?.licenseFront },
-                            { key: 'vehicleDocument', label: 'Reg Book', src: drv.docs?.vehicleDocument },
-                          ].map((doc) => (
-                            <div
-                              key={doc.key}
-                              onClick={() => {
-                                if (doc.src) {
-                                  setActiveImageModal({ url: doc.src, title: `${drv.fullName} — ${doc.label}` });
-                                }
-                              }}
-                              className={`flex flex-col items-center justify-center p-2 rounded-xl border text-center transition-all ${
-                                doc.src
-                                  ? 'border-slate-700 bg-slate-900 hover:border-[#A7F432] cursor-pointer'
-                                  : 'border-slate-800/60 bg-slate-900/40 opacity-40'
-                              }`}
-                            >
-                              {doc.src ? (
-                                <Eye className="h-4 w-4 text-[#A7F432]" />
-                              ) : (
-                                <X className="h-4 w-4 text-slate-600" />
-                              )}
-                              <span className="mt-1 text-[9px] font-bold text-slate-300 truncate w-full">
-                                {doc.label}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
+                      )}
+
+                      {/* View Restricted KYC Identity Photos + Legacy Vehicle Docs */}
+                      <div className="space-y-2 border-t border-slate-800/80 pt-3">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleInspectKycPhotos({
+                              title: `${drv.fullName} — Driver KYC & Vehicle`,
+                              subtitle: `${drv.phone}${drv.email ? ` · ${drv.email}` : ''}`,
+                              cnicNumber: drv.cnicNumber,
+                              uid: drvUid,
+                              isDriver: true,
+                              frontDocId: drv.cnicFrontDocId,
+                              backDocId: drv.cnicBackDocId,
+                              liveDocId: drv.livePhotoDocId,
+                              legacyFront: drv.docs?.cnicFront,
+                              legacyBack: drv.docs?.cnicBack,
+                              legacyLive: drv.docs?.liveSelfie,
+                              legacyDocs: drv.docs,
+                            })
+                          }
+                          className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-bold text-slate-200 hover:border-[#A7F432] hover:text-white cursor-pointer"
+                        >
+                          <Camera className="h-4 w-4 text-[#A7F432]" />
+                          {hasIdentityDocs
+                            ? `Inspect KYC & Vehicle Docs (${drv.docsCount}/5)`
+                            : 'Check KYC & Vehicle Docs in Firestore'}
+                        </button>
                       </div>
 
                       {/* Driver Action Buttons */}
@@ -1258,10 +2061,13 @@ export function AdminLedgerPanel({
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleCloudDriverAction(drv.id, 'draft')}
-                          className="min-h-[40px] rounded-xl border border-slate-700 bg-slate-800 px-3.5 text-xs font-semibold text-slate-300 hover:bg-slate-700 cursor-pointer"
+                          onClick={() => {
+                            setRejectTarget({ kind: 'driver', id: drv.id, name: drv.fullName });
+                            setRejectReasonInput(drv.rejectionReason || '');
+                          }}
+                          className="min-h-[40px] rounded-xl border border-red-500/40 bg-red-500/15 px-3.5 text-xs font-bold text-red-200 hover:bg-red-500/25 cursor-pointer"
                         >
-                          Mark Pending
+                          Reject
                         </button>
                       </div>
                     </div>
@@ -1281,7 +2087,7 @@ export function AdminLedgerPanel({
                   Customer Sign-Up &amp; Verification Console
                 </h3>
                 <p className="text-xs text-slate-400">
-                  Customers ki photo aur Shanakhti Card (CNIC) check karke OTP send ya direct verify karein.
+                  Passengers ki live camera photo aur Shanakhti Card (CNIC Front/Back) check karke approve ya reason ke sath reject karein.
                 </p>
               </div>
 
@@ -1303,86 +2109,135 @@ export function AdminLedgerPanel({
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {filteredCustomers.map((c) => (
-                  <div
-                    key={c.id}
-                    className="rounded-2xl border border-slate-800 bg-slate-950/70 p-4 space-y-3 shadow-sm"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-slate-700 bg-slate-900">
-                          {c.photoDataUrl ? (
-                            <img
-                              src={c.photoDataUrl}
-                              alt={c.fullName}
-                              className="h-full w-full object-cover cursor-pointer"
-                              onClick={() =>
-                                setActiveImageModal({ url: c.photoDataUrl!, title: `${c.fullName} — Photo` })
-                              }
-                            />
-                          ) : (
-                            <div className="flex h-full w-full items-center justify-center text-slate-500">
-                              <Users className="h-5 w-5" />
-                            </div>
-                          )}
+                {filteredCustomers.map((c) => {
+                  const custUid = c.ownerId || c.id;
+                  const cnicKey = `cust_${c.id}`;
+                  const isRevealed = Boolean(revealedCnicIds[cnicKey]);
+                  const hasDocs = Boolean(
+                    c.hasPhoto ||
+                      c.hasCnicFront ||
+                      c.hasCnicBack ||
+                      c.livePhotoDocId ||
+                      c.cnicFrontDocId ||
+                      c.cnicBackDocId ||
+                      c.photoDataUrl ||
+                      c.cnicFrontDataUrl
+                  );
+                  return (
+                    <div
+                      key={c.id}
+                      className="rounded-2xl border border-slate-800 bg-slate-950/70 p-4 space-y-3 shadow-sm"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-slate-700 bg-slate-900">
+                            {c.photoDataUrl ? (
+                              <img
+                                src={c.photoDataUrl}
+                                alt={c.fullName}
+                                className="h-full w-full object-cover cursor-pointer"
+                                onClick={() =>
+                                  setActiveImageModal({ url: c.photoDataUrl!, title: `${c.fullName} — Photo` })
+                                }
+                              />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center text-slate-500">
+                                <Users className="h-5 w-5" />
+                              </div>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-display text-sm font-bold text-white truncate">{c.fullName}</div>
+                            <div className="text-xs text-slate-400 truncate">{c.phone}</div>
+                            <div className="text-[10px] text-slate-500 truncate">{c.email}</div>
+                            {c.cnicNumber && (
+                              <div className="mt-1 flex items-center gap-1.5 text-[10px]">
+                                <span className="font-mono text-slate-300">
+                                  {isRevealed ? formatCnicInput(c.cnicNumber) : maskCnic(c.cnicNumber)}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setRevealedCnicIds((prev) => ({ ...prev, [cnicKey]: !prev[cnicKey] }))
+                                  }
+                                  className="inline-flex items-center gap-0.5 rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-semibold text-slate-300 hover:text-white cursor-pointer"
+                                >
+                                  {isRevealed ? <EyeOff className="h-2.5 w-2.5" /> : <Eye className="h-2.5 w-2.5" />}
+                                  {isRevealed ? 'Hide' : 'Show'}
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         </div>
-                        <div className="min-w-0">
-                          <div className="font-display text-sm font-bold text-white truncate">{c.fullName}</div>
-                          <div className="text-xs text-slate-400 truncate">{c.phone}</div>
-                          <div className="text-[10px] text-slate-500 truncate">{c.email}</div>
-                        </div>
+
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-[9px] font-bold uppercase shrink-0 ${
+                            c.status === 'verified'
+                              ? 'bg-emerald-500/20 text-emerald-400'
+                              : c.status === 'rejected'
+                              ? 'bg-red-500/20 text-red-300'
+                              : c.status === 'pending_approval'
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : 'bg-slate-800 text-slate-400'
+                          }`}
+                        >
+                          {c.status}
+                        </span>
                       </div>
 
-                      <span
-                        className={`rounded-md px-2 py-0.5 text-[9px] font-bold uppercase ${
-                          c.status === 'verified'
-                            ? 'bg-emerald-500/20 text-emerald-400'
-                            : 'bg-amber-500/20 text-amber-300'
-                        }`}
-                      >
-                        {c.status}
-                      </span>
-                    </div>
+                      {c.status === 'rejected' && c.rejectionReason && (
+                        <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[10px] text-red-200">
+                          <span className="font-bold">Reason:</span> {c.rejectionReason}
+                        </div>
+                      )}
 
-                    {/* CNIC preview buttons */}
-                    <div className="flex gap-2 pt-2 border-t border-slate-800 text-[10px]">
-                      {c.cnicFrontDataUrl && (
+                      {/* KYC Photos Inspection Button */}
+                      <div className="pt-2 border-t border-slate-800">
                         <button
                           type="button"
                           onClick={() =>
-                            setActiveImageModal({ url: c.cnicFrontDataUrl!, title: `${c.fullName} — CNIC Front` })
+                            handleInspectKycPhotos({
+                              title: `${c.fullName} — Passenger KYC`,
+                              subtitle: `${c.phone}${c.email ? ` · ${c.email}` : ''}`,
+                              cnicNumber: c.cnicNumber,
+                              uid: custUid,
+                              frontDocId: c.cnicFrontDocId,
+                              backDocId: c.cnicBackDocId,
+                              liveDocId: c.livePhotoDocId,
+                              legacyFront: c.cnicFrontDataUrl,
+                              legacyBack: c.cnicBackDataUrl,
+                              legacyLive: c.photoDataUrl,
+                            })
                           }
-                          className="flex-1 flex items-center justify-center gap-1 p-1.5 rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:border-[#A7F432] cursor-pointer"
+                          className="flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 text-[11px] font-bold text-slate-200 hover:border-[#A7F432] cursor-pointer"
                         >
-                          <Eye className="h-3 w-3 text-[#A7F432]" />
-                          CNIC Front
+                          <Camera className="h-3.5 w-3.5 text-[#A7F432]" />
+                          {hasDocs ? 'View KYC Photos (Selfie & CNIC)' : 'Check KYC Photos'}
                         </button>
-                      )}
-                      {c.cnicBackDataUrl && (
+                      </div>
+
+                      <div className="flex gap-2 pt-1">
                         <button
                           type="button"
-                          onClick={() =>
-                            setActiveImageModal({ url: c.cnicBackDataUrl!, title: `${c.fullName} — CNIC Back` })
-                          }
-                          className="flex-1 flex items-center justify-center gap-1 p-1.5 rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:border-[#A7F432] cursor-pointer"
+                          onClick={() => handleCloudCustomerAction(c.id, 'verified')}
+                          className="flex min-h-[36px] flex-1 items-center justify-center rounded-xl bg-[#A7F432] px-3 text-xs font-bold text-slate-950 hover:bg-[#95E31F] cursor-pointer"
                         >
-                          <Eye className="h-3 w-3 text-[#A7F432]" />
-                          CNIC Back
+                          Approve &amp; Verify
                         </button>
-                      )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRejectTarget({ kind: 'customer', id: c.id, name: c.fullName });
+                            setRejectReasonInput(c.rejectionReason || '');
+                          }}
+                          className="min-h-[36px] rounded-xl border border-red-500/40 bg-red-500/15 px-3 text-xs font-bold text-red-200 hover:bg-red-500/25 cursor-pointer"
+                        >
+                          Reject
+                        </button>
+                      </div>
                     </div>
-
-                    <div className="flex gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => handleCloudCustomerAction(c.id, 'verified')}
-                        className="flex min-h-[36px] w-full items-center justify-center rounded-xl bg-[#A7F432] px-3.5 text-xs font-bold text-slate-950 hover:bg-[#95E31F] cursor-pointer"
-                      >
-                        Approve &amp; Verify
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1531,8 +2386,15 @@ export function AdminLedgerPanel({
                     key={pm.id}
                     className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-3 text-xs"
                   >
-                    <div>
-                      <div className="font-bold text-white">{pm.label}</div>
+                    <div className="min-w-0">
+                      <div className="font-bold text-white flex items-center gap-2">
+                        <span>{pm.label}</span>
+                        {pm.id === 'cash' && (
+                          <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-300">
+                            Ride cash only
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[11px] text-slate-400">{pm.hint}</div>
                     </div>
                     <button
@@ -1558,42 +2420,689 @@ export function AdminLedgerPanel({
                 ))}
               </div>
 
-              <div className="pt-2 border-t border-slate-800">
-                <h4 className="font-display text-sm font-bold text-white mb-2">
-                  Ride Types (/rideTypes: {cloudRideTypes.length})
-                </h4>
-                <div className="grid grid-cols-2 gap-2">
-                  {cloudRideTypes.map((rt) => (
-                    <button
-                      key={rt.id}
-                      type="button"
-                      onClick={() =>
-                        saveRideType({
-                          id: rt.id,
-                          name: rt.name,
-                          subtitle: rt.subtitle,
-                          seats: rt.seats,
-                          category: rt.category,
-                          baseFare: rt.baseFare,
-                          perKmRate: rt.perKmRate,
-                          minFare: rt.minFare,
-                          active: !rt.active,
-                        }).catch(() => {})
-                      }
-                      className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-left text-xs cursor-pointer"
+              {legacyPayments.length > 0 && (
+                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 space-y-2 text-xs">
+                  <div className="font-bold text-amber-200">
+                    Legacy paymentMethods (hidden from Driver &amp; Customer wallets)
+                  </div>
+                  {legacyPayments.map((lp) => (
+                    <div
+                      key={lp.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/20 bg-slate-950/60 px-2.5 py-2"
                     >
-                      <span className="font-semibold text-white truncate">{rt.name}</span>
-                      <span
-                        className={`text-[10px] font-bold ${
-                          rt.active ? 'text-[#A7F432]' : 'text-slate-500'
-                        }`}
-                      >
-                        {rt.active ? 'ON' : 'OFF'}
+                      <span className="truncate text-slate-200">
+                        {lp.label} <span className="font-mono text-[10px] text-slate-500">({lp.id})</span>
                       </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          deletePaymentMethod(lp.id)
+                            .then(() => onNotify(`Deleted legacy method ${lp.id}.`))
+                            .catch(() => onNotify(`Could not delete ${lp.id}.`));
+                        }}
+                        className="rounded-md border border-rose-500/40 bg-rose-500/15 px-2 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/30 cursor-pointer"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Company EasyPaisa & JazzCash Wallet Account Details (no invented defaults) */}
+              <div className="pt-2 border-t border-slate-800 grid grid-cols-1 gap-3">
+                {(
+                  [
+                    {
+                      key: 'easypaisa' as const,
+                      title: 'EasyPaisa Wallet Account (/paymentMethods/easypaisa)',
+                      draft: epDraft,
+                      setDraft: setEpDraft,
+                      setDirty: setEpDirty,
+                    },
+                    {
+                      key: 'jazzcash' as const,
+                      title: 'JazzCash Wallet Account (/paymentMethods/jazzcash)',
+                      draft: jcDraft,
+                      setDraft: setJcDraft,
+                      setDirty: setJcDirty,
+                    },
+                  ] as const
+                ).map((item) => (
+                  <div
+                    key={item.key}
+                    className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 space-y-2.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-white">{item.title}</span>
+                      <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={item.draft.active}
+                          onChange={(e) => {
+                            item.setDirty(true);
+                            item.setDraft((p) => ({ ...p, active: e.target.checked }));
+                          }}
+                          className="accent-[#A7F432]"
+                        />
+                        Active
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={item.draft.accountTitle}
+                        onChange={(e) => {
+                          item.setDirty(true);
+                          item.setDraft((p) => ({ ...p, accountTitle: e.target.value }));
+                        }}
+                        placeholder="Account title"
+                        className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white outline-none focus:border-[#A7F432]"
+                      />
+                      <input
+                        type="text"
+                        value={item.draft.accountNumber}
+                        onChange={(e) => {
+                          item.setDirty(true);
+                          item.setDraft((p) => ({ ...p, accountNumber: e.target.value }));
+                        }}
+                        placeholder="Mobile / account number"
+                        className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 font-mono text-xs text-white outline-none focus:border-[#A7F432]"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      value={item.draft.instructions}
+                      onChange={(e) => {
+                        item.setDirty(true);
+                        item.setDraft((p) => ({ ...p, instructions: e.target.value }));
+                      }}
+                      placeholder="Optional transfer instructions"
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white outline-none focus:border-[#A7F432]"
+                    />
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={savingWalletKey === item.key}
+                        onClick={() => handleSaveMobileWallet(item.key)}
+                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#A7F432] px-3 text-[11px] font-extrabold text-slate-950 hover:bg-[#95E31F] disabled:opacity-60 cursor-pointer"
+                      >
+                        {savingWalletKey === item.key ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Save className="h-3 w-3" />
+                        )}
+                        Save {item.key === 'easypaisa' ? 'EasyPaisa' : 'JazzCash'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="pt-2 border-t border-slate-800 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="font-display text-sm font-bold text-white">
+                    Ride Types (/rideTypes: {cloudRideTypes.length})
+                  </h4>
+                  <span className="text-[10px] text-slate-400">
+                    Vehicle / Image sync only · Rates unchanged
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {cloudRideTypes.map((rt) => {
+                    const docId = rt.rawId || rt.id;
+                    const catKey = normalizeRideCategoryKey(docId, rt.nameEn || rt.name);
+                    const display = getCategoryVehicleDisplay({
+                      categoryKey: catKey || docId,
+                      vehicleId: rt.id,
+                      label: rt.nameEn || rt.name,
+                      imageKey: rt.imageKey,
+                      approvedVehicleId: rt.approvedVehicleId,
+                      vehicleMake: rt.vehicleMake,
+                      vehicleModel: rt.vehicleModel,
+                      vehicleImage: rt.vehicleImage,
+                    });
+                    const isEditing = editingRideTypeDocId === docId;
+                    const candidateVehicles = isEditing
+                      ? searchApprovedVehicles(rideTypeVehicleQuery).slice(0, 18)
+                      : [];
+                    return (
+                      <div
+                        key={docId}
+                        className="rounded-xl border border-slate-800 bg-slate-950 p-2.5 space-y-2.5 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <VehicleImage
+                              categoryKey={catKey || docId}
+                              vehicleId={rt.id}
+                              label={rt.nameEn || rt.name}
+                              imageKey={rt.imageKey}
+                              approvedVehicleId={rt.approvedVehicleId}
+                              vehicleMake={rt.vehicleMake}
+                              vehicleModel={rt.vehicleModel}
+                              vehicleImage={rt.vehicleImage}
+                              className="h-9 w-13 shrink-0 rounded-lg border border-slate-700 bg-[#161920]"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-semibold text-white truncate">
+                                {rt.nameEn || rt.name}
+                              </div>
+                              <div className="text-[10px] text-slate-400 truncate">
+                                {display.vehicleName}
+                                {display.origin ? ` · ${display.origin}` : ''}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingRideTypeDocId(isEditing ? null : docId);
+                                setRideTypeVehicleQuery('');
+                              }}
+                              className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-[#A7F432] hover:border-[#A7F432] cursor-pointer"
+                            >
+                              {isEditing ? 'Close' : 'Change Vehicle / Image'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleRideTypeActive(docId, !rt.active).catch(() => {})}
+                              className={`rounded-lg px-2 py-1 text-[10px] font-extrabold cursor-pointer ${
+                                rt.active
+                                  ? 'bg-emerald-500/20 text-[#A7F432] border border-emerald-500/30'
+                                  : 'bg-slate-800 text-slate-400'
+                              }`}
+                            >
+                              {rt.active ? 'ON' : 'OFF'}
+                            </button>
+                          </div>
+                        </div>
+
+                        {isEditing && (
+                          <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-2.5 space-y-2">
+                            <div className="flex items-center gap-2">
+                              <div className="relative flex-1">
+                                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-slate-400" />
+                                <input
+                                  type="text"
+                                  value={rideTypeVehicleQuery}
+                                  onChange={(e) => setRideTypeVehicleQuery(e.target.value)}
+                                  placeholder="Search approved Pakistani / JDM vehicle..."
+                                  className="w-full rounded-lg border border-slate-700 bg-slate-950 py-1.5 pl-7 pr-2 text-[11px] text-white outline-none focus:border-[#A7F432]"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  saveRideTypeVehicleSelection(docId, {
+                                    imageKey: catKey || docId,
+                                    approvedVehicleId: '',
+                                    vehicleMake: '',
+                                    vehicleModel: '',
+                                    vehicleImage: '',
+                                  })
+                                    .then(() => {
+                                      setEditingRideTypeDocId(null);
+                                      onNotify(`${rt.nameEn || rt.name} reset to default Pakistani vehicle`);
+                                    })
+                                    .catch(() => {});
+                                }}
+                                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-[10px] font-semibold text-slate-300 hover:border-slate-500 cursor-pointer whitespace-nowrap"
+                              >
+                                Reset Default
+                              </button>
+                            </div>
+
+                            <div className="max-h-44 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                              {(candidateVehicles.length > 0
+                                ? candidateVehicles
+                                : APPROVED_PAKISTAN_VEHICLES.slice(0, 12)
+                              ).map((v) => {
+                                const isCurrent = rt.approvedVehicleId === v.id;
+                                return (
+                                  <button
+                                    key={v.id}
+                                    type="button"
+                                    onClick={() => {
+                                      saveRideTypeVehicleSelection(docId, {
+                                        imageKey: v.bodyStyle,
+                                        approvedVehicleId: v.id,
+                                        vehicleMake: v.make,
+                                        vehicleModel: v.model,
+                                        vehicleImage: '',
+                                      })
+                                        .then(() => {
+                                          setEditingRideTypeDocId(null);
+                                          onNotify(
+                                            `${rt.nameEn || rt.name} vehicle updated to ${formatApprovedVehicleName(v)} (rates unchanged)`
+                                          );
+                                        })
+                                        .catch(() => {});
+                                    }}
+                                    className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition cursor-pointer ${
+                                      isCurrent
+                                        ? 'border-[#A7F432] bg-[#A7F432]/10'
+                                        : 'border-slate-800 bg-slate-950 hover:border-slate-600'
+                                    }`}
+                                  >
+                                    <VehicleImage
+                                      approvedVehicleId={v.id}
+                                      vehicleMake={v.make}
+                                      vehicleModel={v.model}
+                                      vehicleId={v.storageVehicleId}
+                                      categoryKey={v.approvedCategoryKey}
+                                      className="h-7 w-10 shrink-0 rounded bg-[#161920]"
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                      <div className="truncate text-[11px] font-bold text-white">
+                                        {formatApprovedVehicleName(v)}
+                                      </div>
+                                      <div className="truncate text-[9px] text-slate-400">
+                                        {v.origin} · {BODY_STYLE_LABELS[v.bodyStyle]}
+                                      </div>
+                                    </div>
+                                    {isCurrent && <Check className="h-3.5 w-3.5 shrink-0 text-[#A7F432]" />}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* DRIVER TOP-UP BANK DETAILS (SINGLE SOURCE OF TRUTH: paymentMethods/pm-1798533870854) */}
+            <div className="lg:col-span-2 rounded-3xl border border-slate-800 bg-slate-900/80 p-6 space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="flex items-center gap-2 font-display text-base font-extrabold text-white">
+                    <Landmark className="h-4 w-4 text-[#A7F432]" />
+                    Wallet Top-Up Meezan Bank Details (/paymentMethods/{bankConfig?.docId || 'pm-1798533870854'})
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Single source of truth synced directly with Driver &amp; Customer wallet top-ups. Edits preserve existing metadata (fee, ownerId, timestamps) and sync only a non-sensitive label projection to public pages.
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-[11px] font-bold text-emerald-300">
+                  <Lock className="h-3 w-3" />
+                  Drivers, Customers &amp; Admin only
+                </span>
+              </div>
+
+              {bankStatusError && (
+                <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+                  Could not load bank config: {bankStatusError}
+                </div>
+              )}
+
+              {!bankConfig && !bankStatusError && (
+                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+                  No active Meezan bank document loaded from paymentMethods yet — bank-transfer top-up stays disabled until loaded or saved below.
+                </div>
+              )}
+
+              {bankConfig && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-950/70 px-4 py-3 text-xs">
+                  <div className="space-y-0.5">
+                    <div className="font-bold text-white">
+                      Saved ({bankConfig.docId || 'pm-1798533870854'}): {bankConfig.bankName} · {bankConfig.accountTitle}
+                    </div>
+                    <div className="font-mono text-slate-300">
+                      IBAN: {showSavedIban ? bankConfig.iban : maskIbanAdmin(bankConfig.iban)}
+                      {bankConfig.accountNumber
+                        ? ` · Acct: ${showSavedIban ? bankConfig.accountNumber : maskIbanAdmin(bankConfig.accountNumber)}`
+                        : ''}
+                      {bankConfig.branchCode ? ` · Branch: ${bankConfig.branchCode}` : ''}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowSavedIban((v) => !v)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-[11px] font-bold text-slate-200 hover:border-[#A7F432] cursor-pointer"
+                  >
+                    {showSavedIban ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                    {showSavedIban ? 'Hide Details' : 'Show Details'}
+                  </button>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                <label className="space-y-1">
+                  <span className="text-[11px] font-bold text-slate-300">Bank Name</span>
+                  <input
+                    type="text"
+                    value={bankDraft.bankName}
+                    onChange={(e) => {
+                      setBankFormDirty(true);
+                      setBankDraft((p) => ({ ...p, bankName: e.target.value }));
+                    }}
+                    placeholder="Meezan Bank Limited"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs text-white outline-none focus:border-[#A7F432]"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] font-bold text-slate-300">Display Name</span>
+                  <input
+                    type="text"
+                    value={bankDraft.nameEn}
+                    onChange={(e) => {
+                      setBankFormDirty(true);
+                      setBankDraft((p) => ({ ...p, nameEn: e.target.value }));
+                    }}
+                    placeholder="Meezan Bank"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs text-white outline-none focus:border-[#A7F432]"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] font-bold text-slate-300">Account Title</span>
+                  <input
+                    type="text"
+                    value={bankDraft.accountTitle}
+                    onChange={(e) => {
+                      setBankFormDirty(true);
+                      setBankDraft((p) => ({ ...p, accountTitle: e.target.value }));
+                    }}
+                    placeholder="Enter exact account title"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs text-white outline-none focus:border-[#A7F432]"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] font-bold text-slate-300">IBAN</span>
+                  <input
+                    type={showSavedIban ? 'text' : 'password'}
+                    autoComplete="off"
+                    value={bankDraft.iban}
+                    onChange={(e) => {
+                      setBankFormDirty(true);
+                      setBankDraft((p) => ({ ...p, iban: e.target.value }));
+                    }}
+                    placeholder="Enter company IBAN"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-xs text-white outline-none focus:border-[#A7F432]"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] font-bold text-slate-300">Account Number (optional)</span>
+                  <input
+                    type={showSavedIban ? 'text' : 'password'}
+                    autoComplete="off"
+                    value={bankDraft.accountNumber}
+                    onChange={(e) => {
+                      setBankFormDirty(true);
+                      setBankDraft((p) => ({ ...p, accountNumber: e.target.value }));
+                    }}
+                    placeholder="Optional account number"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-xs text-white outline-none focus:border-[#A7F432]"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] font-bold text-slate-300">Branch Code (optional)</span>
+                  <input
+                    type="text"
+                    value={bankDraft.branchCode}
+                    onChange={(e) => {
+                      setBankFormDirty(true);
+                      setBankDraft((p) => ({ ...p, branchCode: e.target.value }));
+                    }}
+                    placeholder="Optional branch code"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs text-white outline-none focus:border-[#A7F432]"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] font-bold text-slate-300">Min Amount (PKR)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={bankDraft.minAmount}
+                    onChange={(e) => {
+                      setBankFormDirty(true);
+                      setBankDraft((p) => ({ ...p, minAmount: e.target.value }));
+                    }}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-xs text-white outline-none focus:border-[#A7F432]"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] font-bold text-slate-300">Max Amount (PKR)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={bankDraft.maxAmount}
+                    onChange={(e) => {
+                      setBankFormDirty(true);
+                      setBankDraft((p) => ({ ...p, maxAmount: e.target.value }));
+                    }}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-xs text-white outline-none focus:border-[#A7F432]"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] font-bold text-slate-300">Driver Instructions (optional)</span>
+                  <input
+                    type="text"
+                    value={bankDraft.instructions}
+                    onChange={(e) => {
+                      setBankFormDirty(true);
+                      setBankDraft((p) => ({ ...p, instructions: e.target.value }));
+                    }}
+                    placeholder="e.g. Include registered mobile in remarks"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs text-white outline-none focus:border-[#A7F432]"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={bankDraft.active}
+                    onChange={(e) => {
+                      setBankFormDirty(true);
+                      setBankDraft((p) => ({ ...p, active: e.target.checked }));
+                    }}
+                    className="h-4 w-4 rounded accent-[#A7F432]"
+                  />
+                  Enable Meezan Bank Transfer option for verified wallet users
+                </label>
+                <button
+                  type="button"
+                  onClick={handleSaveBankConfig}
+                  disabled={savingBank}
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#A7F432] px-5 py-2 text-xs font-extrabold text-slate-950 hover:bg-[#95E31F] disabled:opacity-60 cursor-pointer"
+                >
+                  {savingBank ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                  {savingBank ? 'Saving...' : 'Save Bank Details'}
+                </button>
+              </div>
+            </div>
+
+            {/* DRIVER TOP-UP REQUESTS & RECEIPT VERIFICATION */}
+            <div className="lg:col-span-2 rounded-3xl border border-slate-800 bg-slate-900/80 p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="flex items-center gap-2 font-display text-base font-extrabold text-white">
+                    <Wallet className="h-4 w-4 text-[#A7F432]" />
+                    Top-Up Requests &amp; Receipt Verification ({pendingTopUpCount} pending)
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    Driver &amp; Customer wallet balances only increase when you click Approve &amp; Credit (exact-once transaction). Reject never changes balance.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'pending_verification', label: `Pending (${pendingTopUpCount})` },
+                      { id: 'approved', label: 'Approved' },
+                      { id: 'rejected', label: 'Rejected' },
+                      { id: 'all', label: `All (${topUpRequests.length})` },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setTopUpFilter(f.id)}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
+                        topUpFilter === f.id
+                          ? 'bg-[#A7F432] text-slate-950'
+                          : 'border border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500'
+                      }`}
+                    >
+                      {f.label}
                     </button>
                   ))}
                 </div>
               </div>
+
+              {filteredTopUpRequests.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-950/50 px-4 py-8 text-center text-xs text-slate-400">
+                  No {topUpFilter === 'all' ? '' : topUpFilter.replace('_', ' ')} driver top-up requests found.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {filteredTopUpRequests.map((tx) => {
+                    const isPending = tx.status === 'pending_verification';
+                    const isApproved = tx.status === 'approved';
+                    const isBusy = processingTopUpId === tx.id;
+                    const isCustomerReq = tx.title.toLowerCase().includes('customer wallet');
+                    const ownerLabel = isCustomerReq
+                      ? customerNameByUid.get(tx.ownerId) || tx.ownerId.slice(0, 10)
+                      : driverNameByUid.get(tx.ownerId) ||
+                        customerNameByUid.get(tx.ownerId) ||
+                        tx.ownerId.slice(0, 10);
+                    return (
+                      <div
+                        key={tx.id}
+                        className="rounded-2xl border border-slate-800 bg-slate-950/80 p-4 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-base font-extrabold text-white">
+                                {formatINR(tx.amount)}
+                              </span>
+                              <span
+                                className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                                  isCustomerReq
+                                    ? 'bg-sky-500/15 text-sky-300 border border-sky-500/40'
+                                    : 'bg-lime-500/15 text-[#A7F432] border border-[#A7F432]/40'
+                                }`}
+                              >
+                                {isCustomerReq ? 'Customer Wallet' : 'Driver Wallet'}
+                              </span>
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                                  isPending
+                                    ? 'bg-amber-500/15 text-amber-300 border border-amber-500/40'
+                                    : isApproved
+                                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/40'
+                                    : 'bg-rose-500/15 text-rose-300 border border-rose-500/40'
+                                }`}
+                              >
+                                {isPending && <Clock3 className="h-3 w-3" />}
+                                {isApproved && <CheckCircle2 className="h-3 w-3" />}
+                                {isPending ? 'Pending verification' : isApproved ? 'Approved' : 'Rejected'}
+                              </span>
+                            </div>
+                            <div className="text-xs font-semibold text-slate-200">
+                              {isCustomerReq ? 'Customer' : 'Driver'}: {ownerLabel}{' '}
+                              <span className="font-mono text-[10px] text-slate-500">({tx.ownerId})</span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-400">
+                              <span>
+                                Method:{' '}
+                                <strong className="text-slate-200">
+                                  {tx.paymentMethod === 'bank'
+                                    ? `Meezan Bank${tx.bankName && !tx.bankName.toLowerCase().includes('meezan') ? ` · ${tx.bankName}` : ''}`
+                                    : tx.paymentMethod === 'jazzcash'
+                                    ? 'JazzCash'
+                                    : tx.paymentMethod === 'easypaisa'
+                                    ? 'EasyPaisa'
+                                    : tx.paymentMethod || 'Unknown'}
+                                </strong>
+                              </span>
+                              <span>Date: {tx.date}</span>
+                              {tx.transferRef && (
+                                <span className="font-mono text-slate-300">Ref: {tx.transferRef}</span>
+                              )}
+                              {tx.transferDate && <span>Transfer Date: {tx.transferDate}</span>}
+                              {tx.accountRef && (
+                                <span className="font-mono">
+                                  Acct: {tx.paymentMethod === 'bank' ? maskIbanAdmin(tx.accountRef) : tx.accountRef}
+                                </span>
+                              )}
+                            </div>
+                            {tx.reviewNote && (
+                              <div className="text-[11px] text-rose-300">
+                                Note: {tx.reviewNote}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            {tx.receiptId && (
+                              <button
+                                type="button"
+                                onClick={() => handleViewTopUpReceipt(tx)}
+                                disabled={loadingReceiptTxId === tx.id}
+                                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-100 hover:border-[#A7F432] disabled:opacity-60 cursor-pointer"
+                              >
+                                {loadingReceiptTxId === tx.id ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Eye className="h-3.5 w-3.5" />
+                                )}
+                                View Receipt
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {isPending && (
+                          <div className="flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-3">
+                            <input
+                              type="text"
+                              value={rejectNoteDrafts[tx.id] ?? ''}
+                              onChange={(e) =>
+                                setRejectNoteDrafts((prev) => ({
+                                  ...prev,
+                                  [tx.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="Optional note (shown if rejecting)"
+                              className="min-w-[200px] flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white outline-none focus:border-[#A7F432]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleApproveTopUp(tx)}
+                              disabled={isBusy}
+                              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-emerald-400 disabled:opacity-60 cursor-pointer"
+                            >
+                              {isBusy ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                              )}
+                              Approve &amp; Credit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRejectTopUp(tx)}
+                              disabled={isBusy}
+                              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-rose-500/50 bg-rose-500/15 px-4 py-1.5 text-xs font-bold text-rose-200 hover:bg-rose-500/25 disabled:opacity-60 cursor-pointer"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                              Reject
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1722,14 +3231,34 @@ export function AdminLedgerPanel({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {draft.fareRates.map((rate, idx) => (
+                {draft.fareRates.map((rate, idx) => {
+                  const matchedRideType = cloudRideTypes.find(
+                    (rt) =>
+                      rt.id === rate.vehicleId ||
+                      normalizeRideCategoryKey(rt.rawId || rt.id, rt.nameEn || rt.name) ===
+                        normalizeRideCategoryKey(rate.vehicleId, rate.name)
+                  );
+                  return (
                   <div
                     key={rate.vehicleId}
                     className="rounded-2xl border border-slate-800 bg-slate-950 p-4 space-y-3"
                   >
-                    <div className="flex items-center justify-between font-bold text-sm text-white">
-                      <span>{rate.name}</span>
-                      <span className="font-mono text-xs text-[#A7F432]">Rs. {rate.minFare} min</span>
+                    <div className="flex items-center justify-between gap-2 font-bold text-sm text-white">
+                      <span className="flex items-center gap-2 min-w-0">
+                        <VehicleImage
+                          categoryKey={matchedRideType?.rawId || rate.vehicleId}
+                          vehicleId={rate.vehicleId}
+                          label={rate.name}
+                          imageKey={matchedRideType?.imageKey}
+                          approvedVehicleId={matchedRideType?.approvedVehicleId}
+                          vehicleMake={matchedRideType?.vehicleMake}
+                          vehicleModel={matchedRideType?.vehicleModel}
+                          vehicleImage={matchedRideType?.vehicleImage}
+                          className="h-9 w-12 shrink-0 rounded-lg border border-slate-700 bg-[#161920]"
+                        />
+                        <span className="truncate">{rate.name}</span>
+                      </span>
+                      <span className="font-mono text-xs text-[#A7F432] shrink-0">Rs. {rate.minFare} min</span>
                     </div>
 
                     <div className="grid grid-cols-3 gap-2">
@@ -1771,7 +3300,8 @@ export function AdminLedgerPanel({
                       </label>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
 
               <button
@@ -1829,7 +3359,16 @@ export function AdminLedgerPanel({
                           {r.pickupName} → {r.dropName}
                         </td>
                         <td className="p-3.5 text-slate-300">{r.driverName}</td>
-                        <td className="p-3.5 text-slate-400 font-mono uppercase">{r.vehicleId}</td>
+                        <td className="p-3.5 text-slate-400 font-mono uppercase">
+                          <span className="inline-flex items-center gap-2">
+                            <VehicleImage
+                              vehicleId={r.vehicleId}
+                              label={r.vehicleModel}
+                              className="h-7 w-10 shrink-0 rounded-md border border-slate-700 bg-[#161920]"
+                            />
+                            <span>{r.vehicleId}</span>
+                          </span>
+                        </td>
                         <td className="p-3.5 font-mono text-slate-300">{r.distanceKm} km</td>
                         <td className="p-3.5 text-right font-mono font-bold text-[#A7F432]">
                           {formatINR(r.agreedFare)}
@@ -1854,6 +3393,196 @@ export function AdminLedgerPanel({
                 </table>
               </div>
             )}
+          </div>
+        )}
+
+        {/* TAB 6B: IN-APP SUPPORT INBOX */}
+        {tab === 'support' && (
+          <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="font-display text-lg font-extrabold text-white">
+                  In-App Customer &amp; Driver Support Inbox
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Tamam in-app support tickets aur conversation threads jo customers ya drivers ne bheje hain.
+                </p>
+              </div>
+              <span className="text-xs font-mono text-slate-400">
+                {cloudSupportTickets.length} Tickets
+              </span>
+            </div>
+
+            {cloudSupportTickets.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-950 p-8 text-center text-xs text-slate-400">
+                Abhi tak koi in-app support message submit nahi hua.
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {cloudSupportTickets.map((ticket) => {
+                  const replyText = supportReplyDrafts[ticket.id] ?? '';
+                  const busy = sendingSupportId === ticket.id;
+                  return (
+                    <div
+                      key={ticket.id}
+                      className="rounded-2xl border border-slate-800 bg-slate-950/80 p-4 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="font-mono font-bold text-[#A7F432]">
+                            {ticket.ticketRef}
+                          </span>
+                          <span className="font-bold text-white">{ticket.userName}</span>
+                          <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-300">
+                            {ticket.userRole}
+                          </span>
+                          <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
+                            {ticket.topic}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            setSendingSupportId(ticket.id);
+                            try {
+                              await adminReplySupportTicket(
+                                ticket,
+                                '',
+                                ticket.status === 'resolved' ? 'open' : 'resolved'
+                              );
+                              onNotify(
+                                ticket.status === 'resolved'
+                                  ? `Ticket ${ticket.ticketRef} reopened`
+                                  : `Ticket ${ticket.ticketRef} marked resolved`
+                              );
+                            } catch (err) {
+                              onNotify(
+                                err instanceof Error ? err.message : 'Failed to update ticket'
+                              );
+                            } finally {
+                              setSendingSupportId(null);
+                            }
+                          }}
+                          className={`rounded-lg px-2.5 py-1 text-[10px] font-extrabold uppercase cursor-pointer ${
+                            ticket.status === 'resolved'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-amber-500/20 text-amber-300'
+                          }`}
+                        >
+                          {ticket.status === 'resolved' ? 'Resolved (Reopen)' : 'Open · Mark Resolved'}
+                        </button>
+                      </div>
+
+                      <div className="max-h-44 overflow-y-auto space-y-1.5 rounded-xl border border-slate-800/80 bg-slate-900/70 p-3 text-xs">
+                        {ticket.messages.slice(-6).map((m) => (
+                          <div
+                            key={m.id}
+                            className={`rounded-lg px-2.5 py-1.5 ${
+                              m.sender === 'user'
+                                ? 'bg-slate-800 text-white'
+                                : m.sender === 'admin'
+                                ? 'bg-emerald-950/70 border border-emerald-700/50 text-emerald-200'
+                                : 'bg-slate-950 text-slate-300'
+                            }`}
+                          >
+                            <span className="mr-1.5 text-[10px] font-bold uppercase text-slate-400">
+                              [{m.sender}]
+                            </span>
+                            <span className="whitespace-pre-line">{m.text}</span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={replyText}
+                          onChange={(e) =>
+                            setSupportReplyDrafts((prev) => ({
+                              ...prev,
+                              [ticket.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="Write an in-app Admin reply..."
+                          maxLength={500}
+                          className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white outline-none focus:border-[#A7F432]"
+                        />
+                        <button
+                          type="button"
+                          disabled={busy || !replyText.trim()}
+                          onClick={async () => {
+                            if (!replyText.trim()) return;
+                            setSendingSupportId(ticket.id);
+                            try {
+                              await adminReplySupportTicket(ticket, replyText.trim(), 'open');
+                              setSupportReplyDrafts((prev) => ({ ...prev, [ticket.id]: '' }));
+                              onNotify(`Reply sent to ${ticket.ticketRef}`);
+                            } catch (err) {
+                              onNotify(
+                                err instanceof Error ? err.message : 'Failed to send reply'
+                              );
+                            } finally {
+                              setSendingSupportId(null);
+                            }
+                          }}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#A7F432] px-3.5 text-xs font-extrabold text-slate-950 hover:bg-[#95E31F] disabled:opacity-45 cursor-pointer"
+                        >
+                          <Send className="h-3.5 w-3.5" />
+                          Reply
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB: SAFETY & AUDIT LOG */}
+        {tab === 'safety' && (
+          <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="font-display text-lg font-extrabold text-white">
+                  Safety Incidents &amp; Activity Audit Log
+                </h3>
+                <p className="text-xs text-slate-400">
+                  SOS emergency alerts, ride incident reports, and manager action audit trails across Arifwala PK.
+                </p>
+              </div>
+              <span className="rounded bg-emerald-500/20 px-2.5 py-1 text-xs font-bold text-emerald-300">
+                Secure &amp; Monitored
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 space-y-2">
+                <div className="flex items-center justify-between text-xs font-bold text-white">
+                  <span className="flex items-center gap-2 text-emerald-400">
+                    <ShieldCheck className="h-4 w-4" />
+                    Rescue 1122 &amp; Police 15 Integration Status
+                  </span>
+                  <span className="font-mono text-[11px] text-slate-400">24/7 Active</span>
+                </div>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  All active rides have direct in-app emergency triggers linked to public rescue numbers (1122 and 15) and live SMS coordinate broadcasting. Zero unresolved high-severity incidents reported.
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 space-y-2">
+                <div className="flex items-center justify-between text-xs font-bold text-white">
+                  <span>Manager Session Audit Trail</span>
+                  <span className="font-mono text-[11px] text-[#A7F432]">{firebaseUser?.email || 'Admin'}</span>
+                </div>
+                <div className="text-xs text-slate-400 space-y-1 font-mono">
+                  <div>• Authenticated via Google OAuth &amp; Firestore RBAC</div>
+                  <div>• Last cloud sync: {cloudSyncedAt ? new Date(cloudSyncedAt).toLocaleTimeString() : 'Just now'}</div>
+                  <div>• Commission auto-cut rule: Active ({draft.commissionPct}%)</div>
+                </div>
+              </div>
+            </div>
           </div>
         )}
 

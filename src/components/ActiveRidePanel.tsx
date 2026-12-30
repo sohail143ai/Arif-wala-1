@@ -13,13 +13,18 @@ import {
 import { ActiveRide, ActiveTripStep } from '../types/ride';
 import { formatINR } from '../utils/fare';
 import { formatDriverPaymentLabel } from './DriverPaymentsPanel';
+import { FareBreakdownDetails } from './FareBreakdownDetails';
+import { EffectiveRideCategory } from '../utils/adminFareEngine';
+import { VehicleImage } from './VehicleImage';
 
 interface ActiveRidePanelProps {
   ride: ActiveRide;
+  categoryMeta?: EffectiveRideCategory;
   onAdvanceStep: (nextStep: ActiveTripStep) => void;
   onSendMessage: (text: string) => void;
   onCancelRide: () => void;
   onCompleteWithRating: (rating: number) => void;
+  cancellationFee?: number;
 }
 
 const QUICK_MESSAGES = [
@@ -63,10 +68,12 @@ const STEP_COPY: Record<ActiveTripStep, { title: string; subtitle: string; cta?:
 
 export function ActiveRidePanel({
   ride,
+  categoryMeta,
   onAdvanceStep,
   onSendMessage,
   onCancelRide,
   onCompleteWithRating,
+  cancellationFee = 200,
 }: ActiveRidePanelProps) {
   const [imgFailed, setImgFailed] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
@@ -97,7 +104,6 @@ export function ActiveRidePanel({
 
   const freeWaitingLimitSec = 3 * 60; // 3 minutes
   const extraWaitingSec = Math.max(0, waitingSeconds - freeWaitingLimitSec);
-  const extraWaitingFee = Math.ceil(extraWaitingSec / 60) * 40; // Rs. 40 per extra minute
 
   const info = STEP_COPY[ride.step];
   const stepOrder: ActiveTripStep[] = ['en_route', 'arrived', 'in_progress', 'done'];
@@ -166,13 +172,15 @@ export function ActiveRidePanel({
                 {extraWaitingSec > 0 ? '⚠️ Waiting Time Exceeded (3 Mins)' : '⏱️ 3-Min Free Waiting Timer'}
               </span>
               <span className={`font-mono font-bold tabular-nums ${extraWaitingSec > 0 ? 'text-amber-800' : 'text-slate-900'}`}>
-                {extraWaitingSec > 0 ? `+${formatINR(extraWaitingFee)} Extra` : `${Math.floor((freeWaitingLimitSec - waitingSeconds) / 60)}:${String((freeWaitingLimitSec - waitingSeconds) % 60).padStart(2, '0')}`}
+                {extraWaitingSec > 0
+                  ? `+${Math.ceil(extraWaitingSec / 60)} min`
+                  : `${Math.floor((freeWaitingLimitSec - waitingSeconds) / 60)}:${String((freeWaitingLimitSec - waitingSeconds) % 60).padStart(2, '0')}`}
               </span>
             </div>
             <p className="text-[11px] text-slate-600">
               {extraWaitingSec > 0
-                ? `Free 3-minute waiting limit khatam ho chuki hai. ${Math.ceil(extraWaitingSec / 60)} min extra waiting ka Rs. ${extraWaitingFee} fare mein add ho gaya hai.`
-                : 'Driver arrived! 3 minute tak free wait karega, uske baad extra waiting charges lagenge.'}
+                ? 'Free 3-minute waiting limit khatam ho chuki hai. Please meet your driver at pickup.'
+                : 'Driver arrived! 3 minute tak free wait karega.'}
             </p>
           </div>
         )}
@@ -226,10 +234,23 @@ export function ActiveRidePanel({
               <span aria-hidden="true">·</span>
               <span>{ride.driver.vehicleModel}</span>
             </div>
-            <div className="mt-1 font-mono text-xs font-semibold text-slate-800">
-              {ride.driver.plateNumber}
-              <span className="ml-2 font-sans font-normal text-slate-500">
-                {ride.driver.vehicleColor}
+            <div className="mt-1 flex items-center gap-2 font-mono text-xs font-semibold text-slate-800">
+              <VehicleImage
+                categoryKey={categoryMeta?.key}
+                vehicleId={ride.vehicleId}
+                label={categoryMeta?.nameEn || ride.driver.vehicleModel}
+                imageKey={categoryMeta?.imageKey}
+                approvedVehicleId={categoryMeta?.approvedVehicleId}
+                vehicleMake={categoryMeta?.vehicleMake}
+                vehicleModel={categoryMeta?.vehicleModel || ride.driver.vehicleModel}
+                vehicleImage={categoryMeta?.vehicleImage}
+                className="h-7 w-10 shrink-0 rounded-md border border-slate-200 bg-[#161920]"
+              />
+              <span>
+                {ride.driver.plateNumber}
+                <span className="ml-2 font-sans font-normal text-slate-500">
+                  {ride.driver.vehicleColor}
+                </span>
               </span>
             </div>
           </div>
@@ -446,6 +467,13 @@ export function ActiveRidePanel({
           <p className="mt-1 text-xs text-slate-500">
             Paid {formatINR(ride.agreedFare)} via {formatDriverPaymentLabel(ride.paymentMethod)}
           </p>
+          <div className="mt-3">
+            <FareBreakdownDetails
+              breakdown={ride.fareBreakdown}
+              agreedFare={ride.agreedFare}
+              offeredFare={ride.offeredFare}
+            />
+          </div>
           <div className="my-4 flex items-center justify-center gap-2">
             {[1, 2, 3, 4, 5].map((star) => (
               <button
@@ -524,7 +552,7 @@ export function ActiveRidePanel({
                 Cancel Ride
               </button>
               <p className="text-[10px] text-center text-slate-400">
-                ⚠️ Driver assign hone ke baad cancel karne par Rs. 200 jurmana (penalty) lag sakta hai.
+                ⚠️ Driver assign hone ke baad cancel karne par {formatINR(cancellationFee)} jurmana (penalty) lag sakta hai.
               </p>
             </div>
           ) : (
@@ -550,7 +578,7 @@ export function ActiveRidePanel({
                 ))}
               </div>
               <div className="text-[11px] text-red-800">
-                Driver ke accept karne ke baad be-waja ride cancel karne par <strong>Rs. 200 jurmana (penalty)</strong> charge ho sakta hai.
+                Driver ke accept karne ke baad be-waja ride cancel karne par <strong>{formatINR(cancellationFee)} jurmana (penalty)</strong> charge ho sakta hai.
               </div>
               <div className="flex items-center gap-2 pt-1">
                 <button

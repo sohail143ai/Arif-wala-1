@@ -1,15 +1,12 @@
 import React, { useState } from 'react';
-import { Menu, Gem, Star, Gift, Users, ChevronRight, Wallet } from 'lucide-react';
+import { Gem, Star, Gift, Users, ChevronRight } from 'lucide-react';
 import type { DriverRegistrationData, DriverRequestItem, WalletTransaction } from '../types/ride';
 
 interface Props {
   driverProfile: DriverRegistrationData | null;
   todayEarnings: number;
-  walletBalance: number;
   transactions: WalletTransaction[];
   requests: DriverRequestItem[];
-  onOpenDriverMenu?: () => void;
-  onTopUpWallet?: () => void;
   onNotify?: (message: string) => void;
 }
 
@@ -33,7 +30,7 @@ function Gauge({ value, max, label, display, sub }: { value: number; max: number
   );
 }
 
-export default function DriverPromotionPanel({ driverProfile, todayEarnings, walletBalance, transactions, requests, onOpenDriverMenu, onTopUpWallet, onNotify }: Props) {
+export default function DriverPromotionPanel({ driverProfile, todayEarnings, transactions, requests, onNotify }: Props) {
   const [showBenefits, setShowBenefits] = useState(false);
   const [showBonuses, setShowBonuses] = useState(false);
   const weekStart = Date.now() - WEEK_MS;
@@ -62,10 +59,8 @@ export default function DriverPromotionPanel({ driverProfile, todayEarnings, wal
   };
   return (
     <div className="min-h-full overflow-y-auto bg-emerald-50/60 px-4 pb-48 pt-4">
-      <div className="flex items-center justify-between">
-        <button type="button" aria-label="Open menu" onClick={onOpenDriverMenu} className="flex h-11 w-11 items-center justify-center rounded-full bg-white shadow-sm border border-emerald-100"><Menu className="h-5 w-5 text-slate-800" /></button>
+      <div className="flex items-center justify-center">
         <div className="text-base font-black text-slate-900">Promotion</div>
-        <div className="w-11" />
       </div>
       <div className="mt-5 flex flex-col items-center">
         <div className="relative">
@@ -95,10 +90,6 @@ export default function DriverPromotionPanel({ driverProfile, todayEarnings, wal
           <div className="text-right"><div className="text-xs font-bold uppercase tracking-wide text-slate-500">Goal</div><div className="mt-1 text-base font-black text-emerald-700">PKR {fmt(goal)}</div></div>
         </div>
         <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.min(100, (todayEarnings / goal) * 100)}%` }} /></div>
-        <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-4">
-          <div className="flex items-center gap-2"><Wallet className="h-5 w-5 text-emerald-600" /><div><div className="text-xs font-bold uppercase tracking-wide text-slate-500">Wallet balance</div><div className="text-lg font-black text-slate-900">PKR {fmt(walletBalance)}</div></div></div>
-          <button type="button" onClick={onTopUpWallet} className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-black text-white active:bg-slate-700">Top up</button>
-        </div>
       </div>
       <button type="button" onClick={() => setShowBonuses((v) => !v)} className="mt-3 flex w-full items-center justify-between rounded-3xl bg-white p-4 shadow-sm border border-emerald-100">
         <span className="flex items-center gap-3 text-sm font-black text-slate-900"><Gift className="h-5 w-5 text-emerald-600" />Bonuses</span><ChevronRight className="h-5 w-5 text-slate-400" />

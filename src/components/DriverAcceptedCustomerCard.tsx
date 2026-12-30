@@ -9,7 +9,7 @@ const [now,setNow]=useState(Date.now()); const completed=request.tripPhase==='co
 useEffect(()=>{if(completed)return;const t=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(t);},[completed]);
 const phone=request.riderPhone||(request as any).customerPhone||(request as any).phone||'';
 const photo=request.riderPhotoUrl||(request as any).customerPhotoUrl||(request as any).photoUrl||'';
-const fare=request.offeredFare||request.recommendedFare||0;
+const fare=request.myBidFare??(request.offeredFare||request.recommendedFare||0);
 const pickupAddress=request.pickupAddress||request.pickupName||''; const dropAddress=request.dropAddress||request.dropName||'';
 const startTs=request.startedAt||request.acceptedAt||0; const endTs=request.completedAt||0;
 const durationMs=startTs?(completed&&endTs?endTs-startTs:now-startTs):0;
@@ -33,6 +33,7 @@ return(<div className="m-4 rounded-3xl bg-white p-4 shadow-sm border-2 border-em
 <div className="mt-4 space-y-3">
 <div className="flex gap-3"><MapPin className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600"/><div><div className="text-xs font-black uppercase tracking-wide text-slate-500">Pickup address — yahan se pick karein</div><div className="text-sm font-bold leading-relaxed text-slate-900">{pickupAddress}</div></div></div>
 <div className="flex gap-3"><Navigation className="mt-0.5 h-5 w-5 shrink-0 text-red-500"/><div><div className="text-xs font-black uppercase tracking-wide text-slate-500">Drop address — yahan drop karein</div><div className="text-sm font-bold leading-relaxed text-slate-900">{dropAddress}</div></div></div></div>
+{completed && (
 <div className="mt-4 border-t border-slate-100 pt-4"><div className="text-xs font-black uppercase tracking-wide text-slate-500">Paisay ki poori tafseel</div>
 <div className="mt-2 space-y-1.5 text-sm">
 <div className="flex justify-between"><span className="font-semibold text-slate-600">Accept kiya gaya fare (kul kiraya)</span><span className="font-black text-slate-900">{pkr(fare)}</span></div>
@@ -40,8 +41,9 @@ return(<div className="m-4 rounded-3xl bg-white p-4 shadow-sm border-2 border-em
 <div className="flex justify-between"><span className="font-semibold text-slate-600">Government tax (PRA + WHT + FED)</span><span className="font-black text-red-600">− {pkr(tax)}</span></div>
 <div className="flex justify-between border-t border-slate-100 pt-2"><span className="font-black text-slate-900">Driver ko baqaya bache</span><span className="font-black text-emerald-700">{pkr(driverNet)}</span></div>
 <div className="flex justify-between text-xs"><span className="font-semibold text-slate-500">Jama check: commission + tax + driver</span><span className="font-bold text-slate-700">{pkr(commission+tax+driverNet)}</span></div>
-{!hasBreakdown&&<p className="text-xs font-semibold text-slate-500">Commission/tax ka hisaab ride complete honay par Admin rates se yahan aayega.</p>}
+{!hasBreakdown&&<p className="text-xs font-semibold text-slate-500">Commission/tax ka hisaab Admin rates se calculate nahi mila.</p>}
 </div></div>
+)}
 <div className="mt-4 border-t border-slate-100 pt-4"><div className="text-xs font-black uppercase tracking-wide text-slate-500">Customer phone number</div>
 <div className="mt-1 text-lg font-black tracking-wide text-slate-900">{phone||'Number available nahi'}</div>
 {phone&&<div className="mt-3 flex gap-3"><a href={`tel:${phone}`} className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-emerald-600 py-3 text-sm font-black text-white"><Phone className="h-4 w-4"/>Call</a><a href={`sms:${phone}`} className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-slate-900 py-3 text-sm font-black text-white"><MessageSquare className="h-4 w-4"/>SMS</a></div>}

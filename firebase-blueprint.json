@@ -66,15 +66,27 @@
         "city": { "type": "string", "maxLength": 60 },
         "vehicleType": { "type": "string", "enum": ["mini", "sedan", "auto", "moto", "freight", "intercity"] },
         "vehicleModel": { "type": "string", "maxLength": 80 },
+        "approvedVehicleId": { "type": "string", "maxLength": 64 },
+        "vehicleMake": { "type": "string", "maxLength": 60 },
+        "vehicleOrigin": { "type": "string", "enum": ["Pakistan-assembled", "JDM"] },
         "plateNumber": { "type": "string", "maxLength": 32 },
         "cnicNumber": { "type": "string", "maxLength": 32 },
         "licenseNumber": { "type": "string", "maxLength": 40 },
         "docsCount": { "type": "integer" },
-        "registrationStatus": { "type": "string", "enum": ["draft", "submitted", "verified", "suspended"] },
+        "hasPhoto": { "type": "boolean" },
+        "hasCnicFront": { "type": "boolean" },
+        "hasCnicBack": { "type": "boolean" },
+        "hasLicenseFront": { "type": "boolean" },
+        "hasLicenseBack": { "type": "boolean" },
+        "hasVehiclePhotoFront": { "type": "boolean" },
+        "hasVehiclePhotoSide": { "type": "boolean" },
+        "hasVehicleDocument": { "type": "boolean" },
+        "registrationStatus": { "type": "string", "enum": ["draft", "submitted", "verified", "rejected", "suspended"] },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
         "isOnline": { "type": "boolean" },
         "preferredPayment": { "type": "string", "enum": ["easypaisa", "jazzcash", "cash", "bank"] },
         "intercityCities": { "type": "array" },
-        "walletBalance": { "type": "number" },
+        "walletBalance": { "type": "number", "description": "Available driver balance (PKR); may be negative to track pending commission/tax due until top-up." },
         "rating": { "type": "number" },
         "tripsCount": { "type": "integer" },
         "lat": { "type": "number" },
@@ -95,11 +107,23 @@
         "city": { "type": "string", "maxLength": 60 },
         "vehicleType": { "type": "string", "enum": ["mini", "sedan", "auto", "moto", "freight", "intercity"] },
         "vehicleModel": { "type": "string", "maxLength": 80 },
+        "approvedVehicleId": { "type": "string", "maxLength": 64 },
+        "vehicleMake": { "type": "string", "maxLength": 60 },
+        "vehicleOrigin": { "type": "string", "enum": ["Pakistan-assembled", "JDM"] },
         "plateNumber": { "type": "string", "maxLength": 32 },
         "cnicNumber": { "type": "string", "maxLength": 32 },
         "licenseNumber": { "type": "string", "maxLength": 40 },
         "docsCount": { "type": "integer" },
-        "registrationStatus": { "type": "string", "enum": ["draft", "submitted", "verified"] },
+        "hasPhoto": { "type": "boolean" },
+        "hasCnicFront": { "type": "boolean" },
+        "hasCnicBack": { "type": "boolean" },
+        "hasLicenseFront": { "type": "boolean" },
+        "hasLicenseBack": { "type": "boolean" },
+        "hasVehiclePhotoFront": { "type": "boolean" },
+        "hasVehiclePhotoSide": { "type": "boolean" },
+        "hasVehicleDocument": { "type": "boolean" },
+        "registrationStatus": { "type": "string", "enum": ["draft", "submitted", "verified", "rejected"] },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
         "preferredPayment": { "type": "string", "enum": ["easypaisa", "jazzcash", "cash", "bank"] },
         "intercityCities": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -226,6 +250,11 @@
         "perKmRate": { "type": "number" },
         "minFare": { "type": "number" },
         "active": { "type": "boolean" },
+        "imageKey": { "type": "string", "maxLength": 64 },
+        "approvedVehicleId": { "type": "string", "maxLength": 64 },
+        "vehicleMake": { "type": "string", "maxLength": 60 },
+        "vehicleModel": { "type": "string", "maxLength": 80 },
+        "vehicleImage": { "type": "string", "maxLength": 500 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "name", "category", "baseFare", "perKmRate", "minFare", "active", "updatedAt"]
@@ -258,19 +287,92 @@
       },
       "required": ["id", "label", "enabled", "sortOrder", "updatedAt"]
     },
+    "PublicPaymentMethodRecord": {
+      "title": "PublicPaymentMethodRecord",
+      "description": "Non-sensitive passenger-safe projection of payment methods (explicitly excludes iban, accountNumber, accountTitle, branch, branchCode).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "hint": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 40 },
+        "providerKey": { "type": "string", "enum": ["easypaisa", "jazzcash", "meezan"] },
+        "enabled": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "minAmount": { "type": "number", "minimum": 0, "maximum": 10000000 },
+        "maxAmount": { "type": "number", "minimum": 0, "maximum": 100000000 },
+        "feePercent": { "type": "number", "minimum": 0, "maximum": 100 },
+        "sortOrder": { "type": "number", "minimum": 0, "maximum": 100 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "label", "enabled", "sortOrder", "updatedAt"]
+    },
     "WalletTransactionRecord": {
       "title": "WalletTransactionRecord",
-      "description": "Immutable wallet credit/debit/earning transaction record per user.",
+      "description": "Immutable wallet credit, debit, tax, commission, payout, and pending top-up request ledger record per user/driver.",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "title": { "type": "string", "minLength": 1, "maxLength": 160 },
         "amount": { "type": "number" },
-        "type": { "type": "string", "enum": ["topup", "ride", "driver_earning", "payout", "commission"] },
+        "type": { "type": "string", "enum": ["topup", "topup_request", "ride", "driver_earning", "payout", "commission", "tax"] },
         "dateLabel": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["completed", "pending_verification", "approved", "rejected"] },
+        "rideId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "paymentMethod": { "type": "string", "enum": ["jazzcash", "easypaisa", "bank", "cash", "wallet", "card", "upi"] },
+        "bankName": { "type": "string", "maxLength": 80 },
+        "accountRef": { "type": "string", "maxLength": 60 },
+        "receiptId": { "type": "string", "pattern": "^rcpt_[a-zA-Z0-9_\\-]{4,80}$" },
+        "receiptPath": { "type": "string", "minLength": 1, "maxLength": 260 },
+        "receiptFileName": { "type": "string", "maxLength": 140 },
+        "receiptContentType": { "type": "string", "enum": ["image/jpeg", "image/jpg", "image/png", "image/webp", "application/pdf"] },
+        "receiptSizeBytes": { "type": "integer" },
+        "transferRef": { "type": "string", "maxLength": 80 },
+        "transferDate": { "type": "string", "maxLength": 20 },
+        "reviewedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "reviewNote": { "type": "string", "maxLength": 240 },
+        "fareAmount": { "type": "number" },
+        "commissionAmount": { "type": "number" },
+        "taxAmount": { "type": "number" },
+        "netEffect": { "type": "number" },
+        "balanceAfter": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "title", "amount", "type", "createdAt"]
+    },
+    "WalletReceiptRecord": {
+      "title": "WalletReceiptRecord",
+      "description": "Immutable bank-transfer payment receipt stored as compressed base64 inside Firestore (Starter-tier safe, capped under 1 MiB).",
+      "type": "object",
+      "properties": {
+        "driverId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "txId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "contentType": { "type": "string", "enum": ["image/jpeg", "image/jpg", "image/png", "image/webp", "application/pdf"] },
+        "sizeBytes": { "type": "integer", "minimum": 1, "maximum": 665600 },
+        "dataBase64": { "type": "string", "minLength": 1, "maxLength": 920000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["driverId", "ownerId", "fileName", "contentType", "sizeBytes", "dataBase64", "createdAt"]
+    },
+    "BankConfigRecord": {
+      "title": "BankConfigRecord",
+      "description": "Restricted Meezan Bank transfer details for driver wallet top-ups. Admin write-only; readable only by admins and registered verified drivers.",
+      "type": "object",
+      "properties": {
+        "bankName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "accountTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "iban": { "type": "string", "minLength": 8, "maxLength": 40 },
+        "accountNumber": { "type": "string", "maxLength": 40 },
+        "branch": { "type": "string", "maxLength": 120 },
+        "instructions": { "type": "string", "maxLength": 300 },
+        "active": { "type": "boolean" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bankName", "accountTitle", "iban", "active", "updatedBy", "updatedAt"]
     },
     "CompanyLedgerEntry": {
       "title": "CompanyLedgerEntry",
@@ -287,6 +389,26 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["driverId", "driverName", "title", "grossFare", "commissionPct", "commissionAmount", "source", "createdAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "In-app customer and driver support chat ticket and message thread.",
+      "type": "object",
+      "properties": {
+        "ticketRef": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 100 },
+        "userRole": { "type": "string", "enum": ["customer", "driver"] },
+        "userEmail": { "type": "string", "maxLength": 120 },
+        "topic": { "type": "string", "maxLength": 64 },
+        "lastMessage": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["open", "resolved"] },
+        "messages": { "type": "array" },
+        "adminReply": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ticketRef", "ownerId", "userName", "userRole", "topic", "lastMessage", "status", "messages", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -348,7 +470,11 @@
     },
     "/paymentMethods/{methodId}": {
       "schema": { "$ref": "PaymentMethodRecord" },
-      "description": "Admin-managed active payment methods."
+      "description": "Admin-managed payment methods. Bank docs containing IBAN/accountNumber/accountTitle (including pm-1798533870854) are readable only by admins and verified registered drivers."
+    },
+    "/publicPaymentMethods/{methodId}": {
+      "schema": { "$ref": "PublicPaymentMethodRecord" },
+      "description": "Non-sensitive passenger-safe projection of active payment method labels, fees, and limits (no bank/IBAN fields)."
     },
     "/walletTransactions/{txId}": {
       "schema": { "$ref": "WalletTransactionRecord" },
@@ -357,6 +483,47 @@
     "/companyLedger/{entryId}": {
       "schema": { "$ref": "CompanyLedgerEntry" },
       "description": "Auto-commission deposits credited to Company ka Khata."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": { "$ref": "SupportTicket" },
+      "description": "In-app support chat threads submitted by customers and drivers for Admin review and auto-reply tracking."
+    },
+    "/bankConfig/{configId}": {
+      "schema": { "$ref": "BankConfigRecord" },
+      "description": "Legacy restricted bank config slot (single source of truth is /paymentMethods/pm-1798533870854)."
+    },
+    "/walletReceipts/{receiptId}": {
+      "schema": { "$ref": "WalletReceiptRecord" },
+      "description": "Immutable bank-transfer receipts stored as base64 in Firestore; readable only by owning registered driver or Admin."
+    },
+    "/identityDocuments/{docId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "ownerId": { "type": "string" },
+          "role": { "type": "string", "enum": ["driver", "customer"] },
+          "docType": {
+            "type": "string",
+            "enum": [
+              "cnicFront",
+              "cnicBack",
+              "livePhoto",
+              "licenseFront",
+              "licenseBack",
+              "vehiclePhotoFront",
+              "vehiclePhotoSide",
+              "vehicleDocument"
+            ]
+          },
+          "contentType": { "type": "string" },
+          "sizeBytes": { "type": "number" },
+          "dataBase64": { "type": "string" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["ownerId", "role", "docType", "contentType", "sizeBytes", "dataBase64", "createdAt", "updatedAt"]
+      },
+      "description": "Starter-tier compressed identity & vehicle KYC images keyed strictly by {uid}_{docType}. Get: owner or Admin only. List/Delete: Admin only."
     }
   }
 }

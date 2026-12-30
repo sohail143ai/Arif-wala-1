@@ -8,11 +8,12 @@ import {
   HelpCircle,
   Moon,
   Navigation,
-  ShieldCheck,
   Sparkles,
-  X,
 } from 'lucide-react';
 import { DriverThemeMode } from './DriverSideDrawer';
+import { VehicleImage } from './VehicleImage';
+import { EffectiveRideCategory } from '../utils/adminFareEngine';
+import { getCategoryVehicleDisplay } from '../utils/vehicleImages';
 
 interface DriverSettingsModalProps {
   open: boolean;
@@ -25,44 +26,49 @@ interface DriverSettingsModalProps {
   onChangeChainRequestsOn?: (val: boolean) => void;
   navApp?: 'osm' | 'google' | 'osmand';
   onChangeNavApp?: (app: 'osm' | 'google' | 'osmand') => void;
-  onOpenKyc?: () => void;
   onNotify: (msg: string) => void;
+  effectiveCategories?: EffectiveRideCategory[];
 }
 
 const TARIFF_OPTIONS = [
   {
     id: 'mini',
+    categoryKey: 'economy',
+    vehicleId: 'mini' as const,
     title: 'City Mini / Economy',
-    desc: 'Hatchback, Mehran, Alto, Cultus',
-    rate: 'Rs. 35/km base',
+    desc: 'Suzuki Alto hatchback tariff',
     activeDefault: true,
   },
   {
     id: 'sedan',
+    categoryKey: 'comfort',
+    vehicleId: 'sedan' as const,
     title: 'AC Car / Comfort',
-    desc: 'Sedan, City, GLI, Yaris, Civic',
-    rate: 'Rs. 50/km base',
+    desc: 'Toyota Corolla sedan tariff',
     activeDefault: true,
   },
   {
     id: 'rickshaw',
+    categoryKey: 'auto',
+    vehicleId: 'auto' as const,
     title: 'Rickshaw / Auto',
     desc: '3-wheeler, Qingqi, Auto',
-    rate: 'Rs. 25/km base',
     activeDefault: true,
   },
   {
     id: 'bike',
+    categoryKey: 'bike',
+    vehicleId: 'moto' as const,
     title: 'Moto / Bike',
-    desc: '70cc, 125cc motorcycles',
-    rate: 'Rs. 18/km base',
+    desc: 'Pakistani commuter bike (Honda CD 70 style)',
     activeDefault: true,
   },
   {
     id: 'intercity',
+    categoryKey: 'intercity',
+    vehicleId: 'intercity' as const,
     title: 'City to City Intercity',
     desc: 'Pure Suba Punjab ke intercity safar',
-    rate: 'Package / Per trip',
     activeDefault: true,
   },
 ];
@@ -78,8 +84,8 @@ export function DriverSettingsModal({
   onChangeChainRequestsOn,
   navApp: controlledNavApp = 'osm',
   onChangeNavApp,
-  onOpenKyc,
   onNotify,
+  effectiveCategories = [],
 }: DriverSettingsModalProps) {
   const [activeTab, setActiveTab] = useState<'tariffs' | 'requests'>('requests');
   const [localSoundOn, setLocalSoundOn] = useState<boolean>(true);
@@ -358,28 +364,7 @@ export function DriverSettingsModal({
               )}
             </div>
 
-            <div className="space-y-1 pt-1"><button type="button" onClick={() => { onChangeThemeMode?.('auto'); onNotify?.('Appearance: System default'); }} className="flex w-full items-center justify-between rounded-xl px-1 py-3 text-left"><span className="text-sm font-semibold">Appearance</span><span className="text-sm text-neutral-400">System default</span></button><button type="button" onClick={() => setDistanceUnits(distanceUnits === 'Kilometres' ? 'Miles' : 'Kilometres')} className="flex w-full items-center justify-between rounded-xl px-1 py-3 text-left"><span className="text-sm font-semibold">Distance units</span><span className="text-sm text-neutral-400">{distanceUnits}</span></button><button type="button" onClick={() => setAppLanguage(appLanguage === 'English' ? 'Urdu' : 'English')} className="flex w-full items-center justify-between rounded-xl px-1 py-3 text-left"><span className="text-sm font-semibold">Language</span><span className="text-sm text-neutral-400">{appLanguage}</span></button><div className="flex w-full items-center justify-between rounded-xl px-1 py-3"><span className="text-sm font-semibold">Do not lock screen</span><button type="button" role="switch" aria-checked={doNotLockScreen} aria-label="Do not lock screen" onClick={async () => { const next = !doNotLockScreen; setDoNotLockScreen(next); try { if (next) await (navigator as any).wakeLock?.request('screen'); } catch {} onNotify?.(next ? 'Do not lock screen: On' : 'Do not lock screen: Off'); }} className={doNotLockScreen ? 'h-7 w-12 rounded-full bg-[#CCFF00] p-1' : 'h-7 w-12 rounded-full bg-neutral-700 p-1'}><span className={doNotLockScreen ? 'block h-5 w-5 translate-x-5 rounded-full bg-slate-950 transition-transform' : 'block h-5 w-5 rounded-full bg-white transition-transform'} /></button></div><button type="button" onClick={() => onNotify?.('Legal documents')} className="flex w-full items-center justify-between rounded-xl px-1 py-3 text-left"><span className="text-sm font-semibold">Legal documents</span><span className="text-neutral-400">›</span></button><div className="flex w-full items-center justify-between rounded-xl px-1 py-3"><span className="text-sm font-semibold">App version</span><span className="text-sm text-neutral-400">1.0.0</span></div><button type="button" onClick={() => { if (window.confirm('Delete your driver account? This cannot be undone.')) onNotify?.('Account deletion requested. Support will confirm before deleting.'); }} className="flex w-full items-center rounded-xl px-1 py-3 text-left text-sm font-semibold text-red-500">Delete account</button></div>{/* Optional KYC Documents review link if documents need attention */}
-            {onOpenKyc && (
-              <div className="pt-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenKyc();
-                  }}
-                  className="flex min-h-[46px] w-full items-center justify-between gap-3 rounded-2xl border border-neutral-800 bg-[#1A1D1A] px-4 py-3 text-left transition-colors hover:border-[#A7F432] cursor-pointer"
-                >
-                  <div className="flex items-center gap-3">
-                    <ShieldCheck className="h-5 w-5 text-emerald-400" />
-                    <div>
-                      <div className="text-xs font-bold text-white">Online Registration &amp; KYC</div>
-                      <div className="text-[11px] text-neutral-400">CNIC, License &amp; Vehicle verification</div>
-                    </div>
-                  </div>
-                  <ChevronRight className="h-4 w-4 text-neutral-400" />
-                </button>
-              </div>
-            )}
+            <div className="space-y-1 pt-1"><button type="button" onClick={() => setDistanceUnits(distanceUnits === 'Kilometres' ? 'Miles' : 'Kilometres')} className="flex w-full items-center justify-between rounded-xl px-1 py-3 text-left"><span className="text-sm font-semibold">Distance units</span><span className="text-sm text-neutral-400">{distanceUnits}</span></button><button type="button" onClick={() => setAppLanguage(appLanguage === 'English' ? 'Urdu' : 'English')} className="flex w-full items-center justify-between rounded-xl px-1 py-3 text-left"><span className="text-sm font-semibold">Language</span><span className="text-sm text-neutral-400">{appLanguage}</span></button><div className="flex w-full items-center justify-between rounded-xl px-1 py-3"><span className="text-sm font-semibold">Do not lock screen</span><button type="button" role="switch" aria-checked={doNotLockScreen} aria-label="Do not lock screen" onClick={async () => { const next = !doNotLockScreen; setDoNotLockScreen(next); try { if (next) await (navigator as any).wakeLock?.request('screen'); } catch {} onNotify?.(next ? 'Do not lock screen: On' : 'Do not lock screen: Off'); }} className={doNotLockScreen ? 'h-7 w-12 rounded-full bg-[#CCFF00] p-1' : 'h-7 w-12 rounded-full bg-neutral-700 p-1'}><span className={doNotLockScreen ? 'block h-5 w-5 translate-x-5 rounded-full bg-slate-950 transition-transform' : 'block h-5 w-5 rounded-full bg-white transition-transform'} /></button></div><button type="button" onClick={() => onNotify?.('Legal documents')} className="flex w-full items-center justify-between rounded-xl px-1 py-3 text-left"><span className="text-sm font-semibold">Legal documents</span><span className="text-neutral-400">›</span></button><div className="flex w-full items-center justify-between rounded-xl px-1 py-3"><span className="text-sm font-semibold">App version</span><span className="text-sm text-neutral-400">1.0.0</span></div><button type="button" onClick={() => { if (window.confirm('Delete your driver account? This cannot be undone.')) onNotify?.('Account deletion requested. Support will confirm before deleting.'); }} className="flex w-full items-center rounded-xl px-1 py-3 text-left text-sm font-semibold text-red-500">Delete account</button></div>
           </>
         ) : (
           /* Tariffs Tab Content */
@@ -387,26 +372,49 @@ export function DriverSettingsModal({
             <div>
               <h2 className="text-sm font-bold text-white">Punjab Vehicle Tariffs</h2>
               <p className="mt-0.5 text-xs text-neutral-400">
-                Choose ride categories to receive requests and manage per-km tariff limits.
+                Choose ride categories to receive requests.
               </p>
             </div>
 
             <div className="space-y-2">
               {TARIFF_OPTIONS.map((t) => {
                 const isEnabled = activeTariffs[t.id] !== false;
+                const catMeta = effectiveCategories.find(
+                  (c) => c.key === t.categoryKey || c.storageVehicleId === t.vehicleId
+                );
+                const display = getCategoryVehicleDisplay({
+                  categoryKey: t.categoryKey,
+                  vehicleId: t.vehicleId,
+                  label: catMeta?.nameEn || t.title,
+                  imageKey: catMeta?.imageKey,
+                  approvedVehicleId: catMeta?.approvedVehicleId,
+                  vehicleMake: catMeta?.vehicleMake,
+                  vehicleModel: catMeta?.vehicleModel,
+                  vehicleImage: catMeta?.vehicleImage,
+                });
                 return (
                   <div
                     key={t.id}
                     className="flex items-center justify-between gap-3 rounded-2xl border border-neutral-800 bg-[#1A1D1A] p-3.5"
                   >
+                    <VehicleImage
+                      categoryKey={t.categoryKey}
+                      vehicleId={t.vehicleId}
+                      label={catMeta?.nameEn || t.title}
+                      imageKey={catMeta?.imageKey}
+                      approvedVehicleId={catMeta?.approvedVehicleId}
+                      vehicleMake={catMeta?.vehicleMake}
+                      vehicleModel={catMeta?.vehicleModel}
+                      vehicleImage={catMeta?.vehicleImage}
+                      className="h-10 w-14 shrink-0 rounded-xl border border-neutral-700 bg-[#161920]"
+                    />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-white">{t.title}</span>
-                        <span className="rounded bg-neutral-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#A7F432]">
-                          {t.rate}
-                        </span>
                       </div>
-                      <p className="mt-0.5 truncate text-[11px] text-neutral-400">{t.desc}</p>
+                      <p className="mt-0.5 truncate text-[11px] text-neutral-400">
+                        {display.isCustomAdminVehicle ? `${display.vehicleName} tariff` : t.desc}
+                      </p>
                     </div>
 
                     <button

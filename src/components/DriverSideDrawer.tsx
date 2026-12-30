@@ -1,23 +1,20 @@
 import { useEffect, useState } from 'react'; import SafetyPanel from './SafetyPanel';
 import {
-  Car,
-  ChevronRight,
   Facebook,
+  FileCheck2,
   Globe,
   GraduationCap,
   Instagram,
   LogOut,
   MessageSquare,
+  Navigation,
   Settings,
   Shield,
-  SquarePen,
   Star,
   Truck,
-  Wallet,
   X,
 } from 'lucide-react';
 import {
-  DriverPaymentAccounts,
   DriverPaymentMethod,
   DriverRegistrationData,
 } from '../types/ride';
@@ -26,7 +23,7 @@ import defaultDriverPhoto from '../assets/images/driver_avatar_1_1797943695805.j
 
 const DEFAULT_DRIVER_PHOTO = defaultDriverPhoto;
 
-export type DriverPageView = 'inbox' | 'home' | 'radar' | 'intercity' | 'performance' | 'wallet';
+export type DriverPageView = 'inbox' | 'home' | 'demand' | 'intercity' | 'performance' | 'wallet';
 export type DriverThemeMode = 'auto' | 'light' | 'dark';
 
 interface DriverSideDrawerProps {
@@ -38,28 +35,19 @@ interface DriverSideDrawerProps {
   onSelectView: (view: DriverPageView) => void;
   onOpenHub: (tab: DriverHubTab) => void;
   onOpenPayment: (method: DriverPaymentMethod) => void;
+  onOpenLiveLocator?: () => void;
   onOpenFreight: () => void;
   onSwitchToPassenger: () => void;
   onOpenTafseel?: () => void;
-  isOnline: boolean;
-  onToggleOnline: () => void;
   driverProfile: DriverRegistrationData;
-  paymentAccounts: DriverPaymentAccounts;
-  selectedCitiesCount: number;
-  walletBalance: number;
-  onRefreshRequests: () => void;
-  liveTracking: boolean;
-  onStartLiveGps: () => void;
-  onStopLiveGps: () => void;
   themeMode: DriverThemeMode;
   resolvedDark: boolean;
   onChangeThemeMode: (mode: DriverThemeMode) => void;
-  currentCityLabel?: string;
-  onOpenCityMenu: () => void;
   onOpenDriverSettings?: () => void;
   authEmail?: string | null;
   onSignOut?: () => void;
   onNotify: (msg: string) => void;
+  onOpenSupport?: () => void;
 }
 
 export function DriverSideDrawer({
@@ -71,6 +59,7 @@ export function DriverSideDrawer({
   onSelectView,
   onOpenHub,
   onOpenPayment,
+  onOpenLiveLocator,
   onOpenFreight,
   onSwitchToPassenger,
   onOpenTafseel,
@@ -78,6 +67,7 @@ export function DriverSideDrawer({
   onOpenDriverSettings,
   onSignOut,
   onNotify,
+  onOpenSupport,
 }: DriverSideDrawerProps) {
   useEffect(() => {
     if (!open) return;
@@ -92,14 +82,15 @@ export function DriverSideDrawer({
   const avatarSrc = docs.liveSelfie || DEFAULT_DRIVER_PHOTO;
   const driverName = driverProfile.fullName ? driverProfile.fullName.trim() : 'AMIR';
 
-  const [safetyOpen, setSafetyOpen] = useState(false); const menuItems = [
+  const [safetyOpen, setSafetyOpen] = useState(false);
+  const menuItems = [
     {
-      id: 'city_rides',
-      label: 'City rides',
-      Icon: Car,
-      active: activeView === 'home' && !activeHub && !activePayment,
+      id: 'online_register',
+      label: 'Online Register',
+      Icon: FileCheck2,
+      active: activeHub === 'register',
       onClick: () => {
-        onSelectView('home');
+        onOpenHub('register');
         onClose();
       },
     },
@@ -118,21 +109,7 @@ export function DriverSideDrawer({
       },
     },
     {
-      id: 'wallet',
-      label: 'Wallet',
-      Icon: Wallet,
-      active: activeView === 'wallet' && !activeHub && !activePayment,
-      onClick: () => {
-        onSelectView('wallet');
-        onClose();
-      },
-    },
-    {
-      id: 'my_vehicles', label: 'My vehicles', Icon: Car, active: false, onClick: () => { onOpenHub('register'); onClose(); } },
-{ id: 'change_documents', label: 'Change documents', Icon: SquarePen, active: false, onClick: () => { onOpenHub('register'); onClose(); } },
-{ id: 'verification', label: 'Verification', Icon: Shield, active: false, onClick: () => { onOpenHub('register'); onClose(); } },
-{ id: 'city', label: 'City', Icon: Globe, active: false, onClick: () => { onNotify('City: '); } },
-{ id: 'city_to_city',
+      id: 'city_to_city',
       label: 'City to City',
       Icon: Globe,
       active: activeView === 'intercity' && !activeHub && !activePayment,
@@ -157,27 +134,36 @@ export function DriverSideDrawer({
       Icon: Shield,
       active: false,
       onClick: () => {
-        
         setSafetyOpen(true);
       },
     },
     {
-      id: 'settings', label: 'Settings', Icon: Settings, active: false, onClick: () => { onClose(); onOpenDriverSettings?.(); }, }, { id: 'support',
-      label: 'Support',
-      Icon: MessageSquare,
-      active: activeHub === 'support',
+      id: 'live_locator',
+      label: 'Live Locator',
+      Icon: Navigation,
+      active: false,
       onClick: () => {
-        onOpenHub('support');
         onClose();
+        onOpenLiveLocator?.();
       },
     },
     {
-      id: 'online_registration',
-      label: 'Online registration',
-      Icon: SquarePen,
-      active: activeHub === 'register',
+      id: 'settings',
+      label: 'Settings',
+      Icon: Settings,
+      active: false,
       onClick: () => {
-        onOpenHub('register');
+        onClose();
+        onOpenDriverSettings?.();
+      },
+    },
+    {
+      id: 'support',
+      label: 'Message Support',
+      Icon: MessageSquare,
+      active: false,
+      onClick: () => {
+        onOpenSupport?.();
         onClose();
       },
     },
@@ -207,16 +193,9 @@ export function DriverSideDrawer({
           open ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        {/* Header: Driver Profile (Avatar + AMIR + 5 Gold Stars 4.75 (332) + Chevron >) */}
+        {/* Header: Driver Profile display (Registration/Docs link is in menu below) */}
         <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-4">
-          <button
-            type="button"
-            onClick={() => {
-              onOpenHub('register');
-              onClose();
-            }}
-            className="flex min-w-0 flex-1 items-center gap-3.5 text-left transition-opacity hover:opacity-90 cursor-pointer"
-          >
+          <div className="flex min-w-0 flex-1 items-center gap-3.5 text-left">
             <span className="relative flex h-14 w-14 shrink-0 overflow-hidden rounded-full ring-2 ring-white/10 bg-neutral-800">
               <img
                 src={avatarSrc}
@@ -240,9 +219,7 @@ export function DriverSideDrawer({
                 <span className="font-mono text-xs text-neutral-300 ml-0.5">4.75 (332)</span>
               </div>
             </div>
-
-            <ChevronRight className="h-5 w-5 shrink-0 text-neutral-400 ml-1" />
-          </button>
+          </div>
 
           <button
             type="button"

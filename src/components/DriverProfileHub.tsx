@@ -4,19 +4,32 @@ import {
   Camera,
   CheckCircle2,
   FileCheck2,
-  Headphones,
-  MessageCircle,
-  MessageSquare,
-  Phone,
-  ShieldCheck,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { DriverDocumentKey, DriverRegistrationData, VehicleId } from '../types/ride';
+import {
+  fetchMyIdentityDocuments,
+  IdentityDocType,
+  uploadIdentityDocument,
+} from '../lib/firestoreService';
 import { captureVideoFrame, compressImageFile } from '../utils/imageCompress';
+import {
+  formatCnicInput,
+  isValidCnic,
+  isValidPakistanMobile,
+  normalizeCnic,
+  normalizePakistanMobile,
+} from '../utils/customerPolicy';
+import {
+  findApprovedVehicleByMakeModel,
+  formatApprovedVehicleName,
+} from '../data/approvedVehicles';
+import { ApprovedVehiclePicker } from './ApprovedVehiclePicker';
+import { VehicleImage } from './VehicleImage';
 
-export type DriverHubTab = 'register' | 'support';
+export type DriverHubTab = 'register';
 
 interface DriverProfileHubProps {
   profile: DriverRegistrationData;
@@ -48,16 +61,56 @@ const VEHICLE_PHOTO_SLOTS: DocSlotConfig[] = [
   { key: 'vehiclePhotoSide', label: 'Vehicle Side', hint: 'Clean side angle', capture: 'environment' },
 ];
 
-const CATEGORY_VEHICLES: Record<string, string[]> = { Car: ['Suzuki Mehran','Suzuki Alto','Suzuki Cultus','Suzuki Wagon R','Suzuki Swift','Suzuki Bolan','Suzuki Ravi','Suzuki Every','Suzuki APV','Toyota Corolla','Toyota Yaris','Toyota Camry','Toyota Fortuner','Toyota Hilux','Toyota Land Cruiser','Toyota Prado','Toyota Aqua','Toyota Prius','Toyota Vitz','Honda Civic','Honda City','Honda Accord','Honda BR-V','Honda HR-V','Honda CR-V','Honda Vezel','Honda Fit','Kia Picanto','Kia Sportage','Kia Stonic','Kia Sorento','Kia Carnival','Hyundai Tucson','Hyundai Elantra','Hyundai Sonata','Hyundai Santro','Hyundai Shehzore','Changan Alsvin','Changan Karvaan','Changan Oshan X7','Proton Saga','Proton X70','MG HS','MG ZS','Haval Jolion','Haval H6','Daihatsu Cuore','Daihatsu Mira','Daihatsu Move','Nissan Dayz','Nissan Note','Mitsubishi Mirage','FAW V2','FAW XPV','United Bravo','United Alpha','Prince Pearl','Other Car'], 'Auto Rickshaw': ['Qingqi Rickshaw','New Asia Rickshaw','Tez Raftar Rickshaw','United Rickshaw','Road Prince Rickshaw','Super Asia Rickshaw','Metro Rickshaw','Sazgar Rickshaw','Crown Rickshaw','ZXMCO Rickshaw','Other Auto Rickshaw'], Bike: ['Honda CD 70','Honda CD 70 Dream','Honda Pridor','Honda CG 125','Honda CG 125S','Honda CB 125F','Honda CB 150F','Yamaha YBR 125','Yamaha YBR 125G','Yamaha YB 125Z','Yamaha YB 125Z DX','Suzuki GD 110S','Suzuki GS 150','Suzuki GR 150','Suzuki GSX 125','Road Prince 70','Road Prince 125','United US 70','United US 125','Super Power 70','Super Power 125','Unique 70','Unique 125','Metro 70','Metro 125','Hi-Speed 70','Hi-Speed 125','Crown 70','Crown 125','ZXMCO 70','ZXMCO 125','Other Bike'], Courier: ['Honda CD 70 Courier Bike','Honda CG 125 Courier Bike','Yamaha YBR 125 Courier Bike','Suzuki GD 110S Courier Bike','Road Prince Courier Bike','United Courier Bike','Suzuki Bolan Courier Van','Suzuki Ravi Courier Pickup','Suzuki Every Courier Van','Changan Karvaan Courier Van','Hyundai Shehzore Courier Pickup','Toyota Hilux Courier Pickup','Other Courier Vehicle'] }; const CATEGORY_DOCUMENTS: Record<string, string[]> = { Car: ['CNIC Front & Back','Valid Driving License (Car) Front & Back','Vehicle Registration Smart Card / Registration Book','Vehicle Fitness Certificate (commercial use)','Route Permit (commercial use)','Vehicle Insurance','Car Front Photo (number plate visible)','Car Side Photo','Driver Live Photo (Live Selfie)','Live Photo Holding Licence Card','Live Photo With Vehicle'], 'Auto Rickshaw': ['CNIC Front & Back','Valid Driving License (Rickshaw) Front & Back','Rickshaw Registration Smart Card / Registration Book','Rickshaw Fitness Certificate','Route Permit','Vehicle Insurance','Auto Rickshaw Front Photo (number plate visible)','Auto Rickshaw Side Photo','Driver Live Photo (Live Selfie)','Live Photo Holding Licence Card','Live Photo With Vehicle'], Bike: ['CNIC Front & Back','Valid Motorcycle Driving License Front & Back','Bike Registration Smart Card / Registration Book','Vehicle Insurance','Bike Front Photo (number plate visible)','Bike Side Photo','Driver Live Photo (Live Selfie)','Live Photo Holding Licence Card','Live Photo With Vehicle'], Courier: ['CNIC Front & Back','Valid Driving License Front & Back','Courier Vehicle Registration Smart Card / Registration Book','Vehicle Fitness Certificate (commercial use)','Route Permit (commercial use)','Vehicle Insurance','Courier Vehicle Front Photo (number plate visible)','Courier Vehicle Side Photo','Driver Live Photo (Live Selfie)','Live Photo Holding Licence Card','Live Photo With Vehicle'] }; const SUPPORT_PHONE = '03081467153';
+function toIdentityDocType(key: DriverDocumentKey): IdentityDocType {
+  return key === 'liveSelfie' ? 'livePhoto' : key;
+}
+
+function applyDocFields(
+  base: DriverRegistrationData,
+  nextDocs: Partial<Record<DriverDocumentKey, string>>,
+  overrides?: Partial<DriverRegistrationData>
+): DriverRegistrationData {
+  const merged: DriverRegistrationData = {
+    ...base,
+    ...overrides,
+    documents: nextDocs,
+  };
+  const hasCnicFront = Boolean(nextDocs.cnicFront || merged.hasCnicFront || merged.cnicFrontDocId);
+  const hasCnicBack = Boolean(nextDocs.cnicBack || merged.hasCnicBack || merged.cnicBackDocId);
+  const hasPhoto = Boolean(nextDocs.liveSelfie || merged.hasPhoto || merged.livePhotoDocId);
+  const hasLicenseFront = Boolean(nextDocs.licenseFront || merged.hasLicenseFront);
+  const hasLicenseBack = Boolean(nextDocs.licenseBack || merged.hasLicenseBack);
+  const hasVehiclePhotoFront = Boolean(nextDocs.vehiclePhotoFront || merged.hasVehiclePhotoFront);
+  const hasVehiclePhotoSide = Boolean(nextDocs.vehiclePhotoSide || merged.hasVehiclePhotoSide);
+  const hasVehicleDocument = Boolean(nextDocs.vehicleDocument || merged.hasVehicleDocument);
+  const docsCount = [
+    hasCnicFront && hasCnicBack,
+    hasLicenseFront && hasLicenseBack,
+    hasVehiclePhotoFront && hasVehiclePhotoSide,
+    hasVehicleDocument,
+    hasPhoto,
+  ].filter(Boolean).length;
+
+  return {
+    ...merged,
+    hasCnicFront,
+    hasCnicBack,
+    hasPhoto,
+    hasLicenseFront,
+    hasLicenseBack,
+    hasVehiclePhotoFront,
+    hasVehiclePhotoSide,
+    hasVehicleDocument,
+    docsCount,
+  };
+}
 
 export function DriverProfileHub({
   profile,
-  initialTab,
   onUpdateProfile,
   onBack,
   onNotify,
 }: DriverProfileHubProps) {
-  const [vehicleStep, setVehicleStep] = useState(1); const [vehicleCategory, setVehicleCategory] = useState(''); const [categoryVehicleName, setCategoryVehicleName] = useState(''); const [vehicleClassName, setVehicleClassName] = useState(''); const [vehicleModelYear, setVehicleModelYear] = useState(''); const [vehiclePlate, setVehiclePlate] = useState(''); const [vehicleCityToCity, setVehicleCityToCity] = useState(false); const [activeTab, setActiveTab] = useState<DriverHubTab>(initialTab);
   const [draft, setDraft] = useState<DriverRegistrationData>(profile);
   const [uploadingKey, setUploadingKey] = useState<DriverDocumentKey | null>(null);
 
@@ -68,12 +121,36 @@ export function DriverProfileHub({
   const streamRef = useRef<MediaStream | null>(null);
 
   useEffect(() => {
-    setActiveTab(initialTab);
-  }, [initialTab]);
+    setDraft((prev) => ({
+      ...profile,
+      documents: { ...prev.documents, ...(profile.documents || {}) },
+    }));
+  }, [profile]);
 
   useEffect(() => {
-    setDraft(profile);
-  }, [profile]);
+    let active = true;
+    fetchMyIdentityDocuments()
+      .then((records) => {
+        if (!active) return;
+        const hydratedDocs: Partial<Record<DriverDocumentKey, string>> = {};
+        if (records.cnicFront?.dataUrl) hydratedDocs.cnicFront = records.cnicFront.dataUrl;
+        if (records.cnicBack?.dataUrl) hydratedDocs.cnicBack = records.cnicBack.dataUrl;
+        if (records.livePhoto?.dataUrl) hydratedDocs.liveSelfie = records.livePhoto.dataUrl;
+        if (records.licenseFront?.dataUrl) hydratedDocs.licenseFront = records.licenseFront.dataUrl;
+        if (records.licenseBack?.dataUrl) hydratedDocs.licenseBack = records.licenseBack.dataUrl;
+        if (records.vehiclePhotoFront?.dataUrl) hydratedDocs.vehiclePhotoFront = records.vehiclePhotoFront.dataUrl;
+        if (records.vehiclePhotoSide?.dataUrl) hydratedDocs.vehiclePhotoSide = records.vehiclePhotoSide.dataUrl;
+        if (records.vehicleDocument?.dataUrl) hydratedDocs.vehicleDocument = records.vehicleDocument.dataUrl;
+        if (Object.keys(hydratedDocs).length === 0) return;
+        setDraft((prev) =>
+          applyDocFields(prev, { ...hydratedDocs, ...(prev.documents || {}) })
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const stopCamera = () => {
     if (streamRef.current) {
@@ -116,21 +193,41 @@ export function DriverProfileHub({
     }
   };
 
-  const handleCaptureSelfie = () => {
+  const handleCaptureSelfie = async () => {
     if (!videoRef.current) return;
     const dataUrl = captureVideoFrame(videoRef.current, 480, 0.78);
     if (!dataUrl) {
       onNotify('Could not capture selfie — please try again');
       return;
     }
-    const next: DriverRegistrationData = {
-      ...draft,
-      documents: { ...draft.documents, liveSelfie: dataUrl },
-    };
-    setDraft(next);
-    onUpdateProfile(next);
     stopCamera();
-    onNotify('Live driver selfie captured and saved');
+    setUploadingKey('liveSelfie');
+    const localNext = applyDocFields(draft, { ...draft.documents, liveSelfie: dataUrl });
+    setDraft(localNext);
+    try {
+      const uploaded = await uploadIdentityDocument({
+        role: 'driver',
+        docType: 'livePhoto',
+        dataUrl,
+      });
+      const syncedNext = applyDocFields(
+        draft,
+        { ...draft.documents, liveSelfie: uploaded.dataUrl },
+        { hasPhoto: true, livePhotoDocId: uploaded.docId }
+      );
+      setDraft(syncedNext);
+      onUpdateProfile(syncedNext);
+      onNotify('Live driver selfie captured and saved to Firestore');
+    } catch (err) {
+      onUpdateProfile(localNext);
+      onNotify(
+        err instanceof Error && err.message
+          ? `Selfie upload failed: ${err.message}`
+          : 'Could not upload live selfie — please try again'
+      );
+    } finally {
+      setUploadingKey(null);
+    }
   };
 
   const handleFileChange = async (key: DriverDocumentKey, e: ChangeEvent<HTMLInputElement>) => {
@@ -144,16 +241,49 @@ export function DriverProfileHub({
 
     setUploadingKey(key);
     try {
-      const compressed = await compressImageFile(file, 640, 0.7);
-      const next: DriverRegistrationData = {
-        ...draft,
-        documents: { ...draft.documents, [key]: compressed },
-      };
+      const compressed = await compressImageFile(file, 960, 0.74);
+      const docType = toIdentityDocType(key);
+      const uploaded = await uploadIdentityDocument({
+        role: 'driver',
+        docType,
+        dataUrl: compressed,
+      });
+      const flagUpdates: Partial<DriverRegistrationData> = {};
+      if (key === 'cnicFront') {
+        flagUpdates.hasCnicFront = true;
+        flagUpdates.cnicFrontDocId = uploaded.docId;
+      } else if (key === 'cnicBack') {
+        flagUpdates.hasCnicBack = true;
+        flagUpdates.cnicBackDocId = uploaded.docId;
+      } else if (key === 'liveSelfie') {
+        flagUpdates.hasPhoto = true;
+        flagUpdates.livePhotoDocId = uploaded.docId;
+      } else if (key === 'licenseFront') {
+        flagUpdates.hasLicenseFront = true;
+      } else if (key === 'licenseBack') {
+        flagUpdates.hasLicenseBack = true;
+      } else if (key === 'vehiclePhotoFront') {
+        flagUpdates.hasVehiclePhotoFront = true;
+      } else if (key === 'vehiclePhotoSide') {
+        flagUpdates.hasVehiclePhotoSide = true;
+      } else if (key === 'vehicleDocument') {
+        flagUpdates.hasVehicleDocument = true;
+      }
+
+      const next = applyDocFields(
+        draft,
+        { ...draft.documents, [key]: uploaded.dataUrl },
+        flagUpdates
+      );
       setDraft(next);
       onUpdateProfile(next);
-      onNotify('Document photo saved');
-    } catch {
-      onNotify('Could not process image — try a smaller photo');
+      onNotify('Document photo uploaded & saved to Firestore');
+    } catch (err) {
+      onNotify(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not upload photo — try a smaller image'
+      );
     } finally {
       setUploadingKey(null);
     }
@@ -162,11 +292,30 @@ export function DriverProfileHub({
   const handleRemoveDoc = (key: DriverDocumentKey) => {
     const nextDocs = { ...draft.documents };
     delete nextDocs[key];
-    const next: DriverRegistrationData = {
-      ...draft,
-      documents: nextDocs,
-      registrationStatus: 'draft',
+    const clears: Partial<DriverRegistrationData> = {
+      registrationStatus: draft.registrationStatus === 'verified' ? 'verified' : 'draft',
     };
+    if (key === 'cnicFront') {
+      clears.hasCnicFront = false;
+      clears.cnicFrontDocId = undefined;
+    } else if (key === 'cnicBack') {
+      clears.hasCnicBack = false;
+      clears.cnicBackDocId = undefined;
+    } else if (key === 'liveSelfie') {
+      clears.hasPhoto = false;
+      clears.livePhotoDocId = undefined;
+    } else if (key === 'licenseFront') {
+      clears.hasLicenseFront = false;
+    } else if (key === 'licenseBack') {
+      clears.hasLicenseBack = false;
+    } else if (key === 'vehiclePhotoFront') {
+      clears.hasVehiclePhotoFront = false;
+    } else if (key === 'vehiclePhotoSide') {
+      clears.hasVehiclePhotoSide = false;
+    } else if (key === 'vehicleDocument') {
+      clears.hasVehicleDocument = false;
+    }
+    const next = applyDocFields(draft, nextDocs, clears);
     setDraft(next);
     onUpdateProfile(next);
   };
@@ -178,14 +327,23 @@ export function DriverProfileHub({
     setDraft((prev) => ({ ...prev, [key]: value }));
   };
 
-  // Mandatory 5-section verification checklist
-  const hasCnic = Boolean(draft.documents.cnicFront && draft.documents.cnicBack);
-  const hasLicense = Boolean(draft.documents.licenseFront && draft.documents.licenseBack);
-  const hasVehiclePhotos = Boolean(
-    draft.documents.vehiclePhotoFront && draft.documents.vehiclePhotoSide
+  // Mandatory 5-section verification checklist (reflects uploaded docs OR persisted cloud flags)
+  const hasCnic = Boolean(
+    (draft.documents.cnicFront || draft.hasCnicFront || draft.cnicFrontDocId) &&
+      (draft.documents.cnicBack || draft.hasCnicBack || draft.cnicBackDocId)
   );
-  const hasVehicleDoc = Boolean(draft.documents.vehicleDocument);
-  const hasLiveSelfie = Boolean(draft.documents.liveSelfie);
+  const hasLicense = Boolean(
+    (draft.documents.licenseFront || draft.hasLicenseFront) &&
+      (draft.documents.licenseBack || draft.hasLicenseBack)
+  );
+  const hasVehiclePhotos = Boolean(
+    (draft.documents.vehiclePhotoFront || draft.hasVehiclePhotoFront) &&
+      (draft.documents.vehiclePhotoSide || draft.hasVehiclePhotoSide)
+  );
+  const hasVehicleDoc = Boolean(draft.documents.vehicleDocument || draft.hasVehicleDocument);
+  const hasLiveSelfie = Boolean(
+    draft.documents.liveSelfie || draft.hasPhoto || draft.livePhotoDocId
+  );
 
   const checklist = [
     { id: 'cnic', label: 'Shanakhti Card (CNIC Front & Back)', done: hasCnic },
@@ -198,22 +356,43 @@ export function DriverProfileHub({
   const allDocsComplete = completedCount === checklist.length;
 
   const handleSubmitRegistration = () => {
-    if (!draft.fullName.trim() || !draft.phone.trim() || !draft.plateNumber.trim()) {
-      onNotify('Please enter Name, Phone number, and Vehicle Plate number');
+    if (!draft.fullName.trim()) {
+      onNotify('Please enter your Full Name');
+      return;
+    }
+    if (!isValidPakistanMobile(draft.phone)) {
+      onNotify('Enter a valid Pakistani mobile number (e.g. 03001234567)');
+      return;
+    }
+    if (!isValidCnic(draft.cnicNumber)) {
+      onNotify('Enter a valid 13-digit CNIC number (e.g. 36401-1234567-1)');
+      return;
+    }
+    if (!draft.vehicleModel.trim() || !draft.plateNumber.trim() || !draft.licenseNumber.trim()) {
+      onNotify('Please enter Vehicle Model, Number Plate, and Driving License Number');
       return;
     }
     if (!allDocsComplete) {
-      onNotify(`Please complete all 5 required documents (${completedCount}/5 done)`);
+      onNotify(`Please complete all 5 required document groups (${completedCount}/5 done)`);
       return;
     }
-    const next: DriverRegistrationData = {
-      ...draft,
-      registrationStatus: 'submitted',
+    const next = applyDocFields(draft, draft.documents, {
+      phone: normalizePakistanMobile(draft.phone),
+      cnicNumber: normalizeCnic(draft.cnicNumber),
+      plateNumber: draft.plateNumber.trim().toUpperCase(),
+      licenseNumber: draft.licenseNumber.trim(),
+      registrationStatus:
+        draft.registrationStatus === 'verified' ? 'verified' : 'submitted',
+      rejectionReason: '',
       submittedAt: Date.now(),
-    };
+    });
     setDraft(next);
     onUpdateProfile(next);
-    onNotify('Online registration submitted! All required documents saved.');
+    onNotify(
+      next.registrationStatus === 'verified'
+        ? 'Vehicle & document details updated.'
+        : 'Registration submitted for Admin review! All 5 document groups saved.'
+    );
   };
 
   const renderUploadSlot = (slot: DocSlotConfig) => {
@@ -270,7 +449,7 @@ export function DriverProfileHub({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-20">
       {/* Top Back Bar */}
       <div className="flex items-center justify-between gap-2">
         <button
@@ -285,56 +464,28 @@ export function DriverProfileHub({
           Driver Requests
         </button>
 
-        <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
-          <button
-            type="button"
-            onClick={() => setActiveTab('register')}
-            className={`min-h-[30px] rounded-lg px-2.5 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === 'register'
-                ? 'bg-slate-900 text-[#A7F432]'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            Docs &amp; Register
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              stopCamera();
-              setActiveTab('support');
-            }}
-            className={`min-h-[30px] rounded-lg px-2.5 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === 'support'
-                ? 'bg-slate-900 text-[#A7F432]'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            Support &amp; SMS
-          </button>
-        </div>
+        <span className="text-xs font-bold text-slate-600">
+          Registration, Vehicle &amp; Docs
+        </span>
       </div>
 
-      {activeTab === 'register' ? (
-        <div className="space-y-4">
-          <div className="space-y-2 rounded-3xl border border-slate-200 bg-white p-3 shadow-sm">
-<button type="button" onClick={() => onNotify('Wallet: open Wallet from the driver side menu.')} className="flex w-full items-center justify-between rounded-2xl bg-slate-50 px-3 py-2 text-left text-sm font-black text-slate-900">Wallet<span className="text-xs font-bold text-slate-400"></span></button>
-<button type="button" onClick={() => onNotify('My vehicles: add your vehicle documents below.')} className="flex w-full items-center justify-between rounded-2xl bg-slate-50 px-3 py-2 text-left text-sm font-black text-slate-900">My vehicles<span className="text-xs font-bold text-slate-400"></span></button>
-<button type="button" onClick={() => setActiveTab('register')} className="flex w-full items-center justify-between rounded-2xl bg-slate-50 px-3 py-2 text-left text-sm font-black text-slate-900">Change documents<span className="text-xs font-bold text-slate-400"></span></button>
-<button type="button" onClick={() => onNotify('Verification: complete CNIC, license and selfie documents below.')} className="flex w-full items-center justify-between rounded-2xl bg-slate-50 px-3 py-2 text-left text-sm font-black text-slate-900">Verification<span className="text-xs font-bold text-slate-400"></span></button>
-<div className="flex w-full items-center justify-between rounded-2xl bg-slate-50 px-4 py-3 font-black text-slate-900">City<input defaultValue="" placeholder="" aria-label="City" className="w-32 bg-transparent text-right text-sm font-bold outline-none" /></div>
-</div>
-<div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
-<div className="mb-2 flex items-center justify-between"><span className="text-xs font-black text-slate-900">My vehicles</span><span className="text-[10px] font-bold text-slate-400">Step {vehicleStep}/4</span></div>
-<div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-4"><h3 className="text-lg font-black text-slate-900">Driver Category Select Karein</h3><p className="text-xs font-semibold text-slate-600">Car, Auto Rickshaw, Bike ya Courier — apni category chunein. Sirf model 2005 se upar (2006 ya naya) vehicle qabool hoga.</p><div className="mt-3 grid grid-cols-2 gap-2">{['Car','Auto Rickshaw','Bike','Courier'].map((cat) => (<button key={cat} type="button" onClick={() => { setVehicleCategory(cat); setCategoryVehicleName(''); }} className={vehicleCategory === cat ? 'min-h-[52px] rounded-2xl bg-emerald-600 px-3 py-3 text-base font-black text-white shadow' : 'min-h-[52px] rounded-2xl bg-white px-3 py-3 text-base font-black text-slate-800 border border-slate-200'}>{cat}</button>))}</div>{vehicleCategory && CATEGORY_VEHICLES[vehicleCategory] && (<div className="mt-3 space-y-3"><label className="block text-xs font-black uppercase tracking-wide text-slate-600">{vehicleCategory} Vehicle Naam / Model</label><select value={categoryVehicleName} onChange={(e) => setCategoryVehicleName(e.target.value)} className="w-full rounded-2xl border border-slate-300 bg-white px-3 py-3 text-sm font-bold"><option value="">Vehicle select karein</option>{CATEGORY_VEHICLES[vehicleCategory].map((v) => (<option key={v} value={v}>{v}</option>))}</select>{vehicleCategory === 'Car' && (<div><label className="block text-xs font-black uppercase tracking-wide text-slate-600">Vehicle Class</label><select value={vehicleClassName} onChange={(e) => setVehicleClassName(e.target.value)} className="mt-1 w-full rounded-2xl border border-slate-300 bg-white px-3 py-3 text-sm font-bold"><option value="">Class select karein</option><option value="Economy">Economy</option><option value="Comfort">Comfort</option><option value="Business">Business</option></select><p className="mt-2 rounded-2xl bg-amber-100 p-3 text-sm font-black text-amber-900">Comfort Policy: Comfort gaadi sirf model 2016 ya us se upar ki leni hai. model 2016 se neeche ki gaadi Comfort mein nahi leni — woh Economy class mein register hogi.</p>{vehicleClassName === 'Comfort' && (<p className="mt-2 rounded-2xl bg-red-100 p-3 text-sm font-black text-red-800">Comfort select ho gaya: gaadi ka model 2016 ya us se upar hona lazmi hai, 2020 se neeche Comfort qabool nahi.</p>)}<p className="mt-2 rounded-2xl bg-blue-100 p-3 text-sm font-black text-blue-900">Business Policy: Business class mein badi gaadiyan lagengi, jaise Toyota aur Honda ki badi gaadiyan (Corolla, Camry, Fortuner, Hilux, Land Cruiser, Prado, Civic, Accord, BR-V, HR-V, CR-V waghera). Business ke liye model 2016 ya us se upar hona chahiye — 2016 se upar wali badi gaadi Business mein lag jayegi, 2016 se neeche Business nahi leni.</p>{vehicleClassName === 'Business' && (<p className="mt-2 rounded-2xl bg-red-100 p-3 text-sm font-black text-red-800">Business select ho gaya: badi gaadi (Toyota/Honda waghera) aur model 2016 ya us se upar hona lazmi hai.</p>)}</div>)}<div className="rounded-2xl bg-white p-3"><p className="text-sm font-black text-slate-900">{vehicleCategory} Documents (Sarkari Policy)</p><ul className="mt-2 list-disc space-y-1 pl-5 text-sm font-semibold text-slate-700">{CATEGORY_DOCUMENTS[vehicleCategory].map((d) => (<li key={d}>{d}</li>))}</ul><div className="mt-3 grid gap-2"><label className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-black text-slate-800">Licence Pakdi Hui Live Tasveer<input type="file" accept="image/*" capture="user" className="mt-2 block w-full text-xs font-semibold" /></label><label className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-black text-slate-800">Gaadi Ke Saath Live Tasveer<input type="file" accept="image/*" capture="environment" className="mt-2 block w-full text-xs font-semibold" /></label></div><p className="mt-2 text-xs font-semibold text-slate-500">Licence card, gaadi documents, gaadi tasveerein aur driver live tasveer neeche wale fields mein bhi upload karein. Model 2005 se upar (2006 ya naya) hona chahiye.</p></div></div>)}</div> {vehicleStep === 1 && (<div><label className="mb-1 block text-[11px] font-black text-slate-600">Vehicle category</label><select value={vehicleCategory} onChange={(e) => setVehicleCategory(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-bold outline-none"><option value=""></option>{['Suzuki Mehran','Suzuki Cultus','Suzuki Wagon R','Suzuki Alto','Suzuki Bolan','Suzuki Ravi','Suzuki Swift','Suzuki Jimny','Suzuki APV','Toyota Corolla','Toyota Yaris','Toyota Camry','Toyota Fortuner','Toyota Hilux','Toyota Hiace','Honda City','Honda Civic','Honda BR-V','Honda HR-V','Honda CR-V','Honda Accord','Kia Picanto','Kia Sportage','Kia Sorento','Kia Stonic','Kia Carnival','Hyundai Tucson','Hyundai Elantra','Hyundai Sonata','Hyundai Santa Fe','Hyundai Porter','Changan Alsvin','Changan Karvaan','Changan M9','Changan Oshan X7','MG HS','MG ZS','Haval H6','Haval Jolion','Proton Saga','Proton X70','Prince Pearl','DFSK Glory','United Bravo','United Alpha','Rickshaw','Moto Bike','Loader','City to City'].map((car) => <option key={car} value={car}>{car}</option>)}</select></div>)}
-{vehicleStep === 2 && (<div><label className="mb-1 block text-[11px] font-black text-slate-600">Model year (2005+)</label><select value={vehicleModelYear} onChange={(e) => setVehicleModelYear(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-bold outline-none"><option value=""></option>{Array.from({ length: 21 }, (_, i) => String(2006 + i)).map((year) => <option key={year} value={year}>{year}</option>)}</select></div>)}
-{vehicleStep === 3 && (<div><label className="mb-1 block text-[11px] font-black text-slate-600">Number plate</label><input value={vehiclePlate} onChange={(e) => setVehiclePlate(e.target.value.toUpperCase())} placeholder="" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-bold uppercase outline-none" /></div>)}
-{vehicleStep === 4 && (<div className="space-y-2"><button type="button" onClick={() => setVehicleCityToCity((v) => !v)} className={vehicleCityToCity ? 'w-full rounded-xl bg-lime-400 px-3 py-2 text-xs font-black text-black' : 'w-full rounded-xl bg-slate-100 px-3 py-2 text-xs font-black text-slate-900'}>City to City option {vehicleCityToCity ? 'ON' : 'OFF'}</button><p className="text-[11px] font-bold text-slate-500">{vehicleCategory} {vehicleModelYear} {vehiclePlate}</p></div>)}
-<div className="mt-3 flex justify-between gap-2"><button type="button" disabled={vehicleStep === 1} onClick={() => setVehicleStep((s) => Math.max(1, s - 1))} className="rounded-full bg-slate-100 px-3 py-1.5 text-[11px] font-black text-slate-900 disabled:opacity-40">Back</button>{vehicleStep < 4 ? <button type="button" onClick={() => setVehicleStep((s) => Math.min(4, s + 1))} className="rounded-full bg-slate-900 px-3 py-1.5 text-[11px] font-black text-white">Next</button> : <button type="button" onClick={() => onNotify('Vehicle saved: ' + vehicleCategory + ' ' + vehicleModelYear + ' ' + vehiclePlate + (vehicleCityToCity ? ' City to City' : ''))} className="rounded-full bg-lime-400 px-3 py-1.5 text-[11px] font-black text-black">Save</button>}</div>
-</div>
-{/* Legal & Security Warning Notice */}
-          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
-            <strong>⚠️ Qanooni Intibah:</strong> Fake registrations ya jhuthi documents par sakht qanooni karvayi ho sakti hai.
+      <div className="space-y-4">
+        {/* Legal & Security Warning Notice */}
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+          <strong>⚠️ Qanooni Intibah:</strong> Fake registrations ya jhuthi documents par sakht qanooni karvayi ho sakti hai.
+        </div>
+
+        {/* Admin Rejection Reason Banner (shown when rejected) */}
+        {draft.registrationStatus === 'rejected' && (
+          <div className="rounded-xl border border-red-300 bg-red-50 px-3 py-2.5 text-xs text-red-900">
+            <p className="font-bold">Registration Rejected — Update &amp; Resubmit Required</p>
+            <p className="mt-0.5 text-[11px]">
+              {draft.rejectionReason
+                ? `Reason: ${draft.rejectionReason}`
+                : 'Admin requested updated CNIC or live photo before going online.'}
+            </p>
           </div>
+        )}
 
           {/* Status Summary Card */}
           <div className="rounded-2xl border border-slate-200 bg-white p-4">
@@ -344,7 +495,7 @@ export function DriverProfileHub({
                   Welcome to Arifwala
                 </p>
                 <h2 className="mt-0.5 font-display text-base font-bold text-slate-900">
-                  Online Driver Registration
+                  Driver Registration &amp; Vehicle
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500">
                   CNIC, Driving License, Vehicle photos, Vehicle documents &amp; Live Selfie are mandatory.
@@ -393,10 +544,12 @@ export function DriverProfileHub({
               </span>
             </div>
 
-            {/* Vehicle Model & Cancellation Warning Notice */}
+            {/* Vehicle Model, Class & Cancellation Policy Notice */}
             <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-[11px] text-amber-900 space-y-1">
               <p className="font-bold">🚗 Vehicle Policy (Model 2005 ya is se latest / Nayi Gadi):</p>
               <p>Tamam registered gadiyan Model 2005 ya is se oopar (latest model) ki honi chahiyein. Purani ya kharab halat ki gadi accept nahi ki jayegi.</p>
+              <p className="pt-1 font-bold">Class Policy (Comfort / Business):</p>
+              <p><strong>Comfort:</strong> Model 2016+ zaroori hai (neeche wale models Economy mein lagenge). <strong>Business:</strong> Badi Toyota/Honda sedans/SUVs (Corolla, Camry, Civic, Accord, BR-V, HR-V, CR-V, Fortuner, Prado) Model 2016+ zaroori hai.</p>
               <p className="pt-1 font-bold">⚠️ Ride Cancellation Warning &amp; Jurmana (Penalty Policy):</p>
               <p>Ride accept karne ke baad be-waja cancel karne par <strong>Rs. 200 jurmana (penalty)</strong> wallet balance se deduct hoga aur baar-baar cancel karne par driver account block ho sakta hai.</p>
             </div>
@@ -436,7 +589,7 @@ export function DriverProfileHub({
                   id="drv-cnic"
                   type="text"
                   value={draft.cnicNumber}
-                  onChange={(e) => handleFieldChange('cnicNumber', e.target.value)}
+                  onChange={(e) => handleFieldChange('cnicNumber', formatCnicInput(e.target.value))}
                   placeholder="36401-1234567-1"
                   className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-xs font-semibold text-slate-900 outline-none focus:border-slate-900 focus:bg-white"
                 />
@@ -458,19 +611,29 @@ export function DriverProfileHub({
                 <label htmlFor="drv-veh-type" className="block text-[11px] font-medium text-slate-500">
                   Service Type
                 </label>
-                <select
-                  id="drv-veh-type"
-                  value={draft.vehicleType}
-                  onChange={(e) => handleFieldChange('vehicleType', e.target.value as VehicleId)}
-                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-900 outline-none focus:border-slate-900 focus:bg-white"
-                >
-                  <option value="mini">Ride Economy (Car)</option>
-                  <option value="sedan">Ride Comfort (Car)</option>
-                  <option value="auto">Rickshaw</option>
-                  <option value="moto">Moto Bike</option>
-                  <option value="freight">Loader / Courier</option>
-                  <option value="intercity">City to City AC</option>
-                </select>
+                <div className="mt-1 flex items-center gap-2">
+                  <VehicleImage
+                    vehicleId={draft.vehicleType}
+                    approvedVehicleId={draft.approvedVehicleId}
+                    vehicleMake={draft.vehicleMake}
+                    vehicleModel={draft.vehicleModel}
+                    label={draft.vehicleModel}
+                    className="h-10 w-14 shrink-0 rounded-xl border border-slate-200 bg-[#161920]"
+                  />
+                  <select
+                    id="drv-veh-type"
+                    value={draft.vehicleType}
+                    onChange={(e) => handleFieldChange('vehicleType', e.target.value as VehicleId)}
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-900 outline-none focus:border-slate-900 focus:bg-white"
+                  >
+                    <option value="mini">Ride Economy (Car)</option>
+                    <option value="sedan">Ride Comfort (Car)</option>
+                    <option value="auto">Rickshaw</option>
+                    <option value="moto">Moto Bike</option>
+                    <option value="freight">Loader / Courier</option>
+                    <option value="intercity">City to City AC</option>
+                  </select>
+                </div>
               </div>
               <div>
                 <label htmlFor="drv-plate" className="block text-[11px] font-medium text-slate-500">
@@ -486,16 +649,45 @@ export function DriverProfileHub({
                 />
               </div>
               <div className="sm:col-span-2">
-                <label htmlFor="drv-model" className="block text-[11px] font-medium text-slate-500">
-                  Vehicle Model &amp; Color (Model 2005 or Latest)
+                <label htmlFor="drv-city" className="block text-[11px] font-medium text-slate-500">
+                  City
                 </label>
                 <input
-                  id="drv-model"
+                  id="drv-city"
                   type="text"
-                  value={draft.vehicleModel}
-                  onChange={(e) => handleFieldChange('vehicleModel', e.target.value)}
-                  placeholder="Suzuki WagonR 2018 AC · White"
+                  value={draft.city || ''}
+                  onChange={(e) => handleFieldChange('city', e.target.value)}
+                  placeholder="e.g. Arifwala"
                   className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-900 outline-none focus:border-slate-900 focus:bg-white"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <ApprovedVehiclePicker
+                  label="Approved Pakistani / JDM Vehicle & Model (Model 2005+)"
+                  selectedVehicleId={draft.approvedVehicleId}
+                  vehicleModel={draft.vehicleModel}
+                  vehicleType={draft.vehicleType}
+                  onSelectApprovedVehicle={(v) => {
+                    const next: DriverRegistrationData = {
+                      ...draft,
+                      vehicleType: v.storageVehicleId,
+                      vehicleModel: formatApprovedVehicleName(v),
+                      approvedVehicleId: v.id,
+                      vehicleMake: v.make,
+                      vehicleOrigin: v.origin,
+                    };
+                    setDraft(next);
+                  }}
+                  onCustomVehicleChange={(customModel) => {
+                    const matched = findApprovedVehicleByMakeModel(undefined, customModel);
+                    setDraft((prev) => ({
+                      ...prev,
+                      vehicleModel: customModel,
+                      approvedVehicleId: matched?.id,
+                      vehicleMake: matched?.make,
+                      vehicleOrigin: matched?.origin,
+                    }));
+                  }}
                 />
               </div>
             </div>
@@ -654,63 +846,10 @@ export function DriverProfileHub({
           >
             <FileCheck2 className="h-4 w-4" />
             {draft.registrationStatus === 'submitted'
-              ? 'Update Online Registration'
-              : `Submit Online Registration (${completedCount}/5)`}
+              ? 'Update Registration'
+              : `Submit Registration (${completedCount}/5)`}
           </button>
-        </div>
-      ) : (
-        /* Support & SMS View */
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-[#A7F432]">
-                <Headphones className="h-5 w-5" />
-              </div>
-              <div>
-                <h2 className="font-display text-base font-bold text-slate-900">
-                  Driver Support &amp; Helpline
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Arifwala PK 24/7 registration, payment &amp; courier helpdesk
-                </p>
-              </div>
-            </div>
-
-            <a
-              href={`https://wa.me/${SUPPORT_PHONE.replace(/\D/g, '')}?text=${encodeURIComponent(
-                `Assalam-o-Alaikum Arifwala PK Driver Support! Name: ${
-                  draft.fullName || 'Driver'
-                }, Phone: ${draft.phone || 'N/A'}`
-              )}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 text-xs font-extrabold text-white shadow-sm transition-colors hover:bg-[#1ebe5d]"
-            >
-              <MessageCircle className="h-4 w-4" strokeWidth={2.4} />
-              WhatsApp Driver Support
-            </a>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <a
-                href={`tel:${SUPPORT_PHONE}`}
-                className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white transition-colors hover:bg-slate-800"
-              >
-                <Phone className="h-4 w-4 text-[#A7F432]" />
-                Call Helpline
-              </a>
-              <a
-                href={`sms:${SUPPORT_PHONE}?body=${encodeURIComponent(
-                  `Assalam-o-Alaikum Arifwala Driver Support (${draft.fullName || 'Driver'})`
-                )}`}
-                className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#A7F432] px-3 text-xs font-bold text-slate-900 transition-colors hover:bg-[#95E31F]"
-              >
-                <MessageSquare className="h-4 w-4" />
-                Open SMS App
-              </a>
-            </div>
-          </div>
-        </div>
-      )}
+      </div>
     </div>
   );
 }

@@ -87,55 +87,6 @@ interface IntercityDriverLead {
   note?: string;
 }
 
-const DEFAULT_INTERCITY_LEADS: IntercityDriverLead[] = [
-  {
-    id: 'ic_demo_1',
-    riderName: 'Tajammal',
-    riderPhone: '+92 300 1234567',
-    riderRating: 4.9,
-    ordersCount: 29,
-    fromCity: 'Pakistan, Lahore Junction, Swami Nagar, Lahore',
-    toCity: 'Chak 14/8 R, Mian Channu, Pakistan, Chak 14/8-AR',
-    distanceKm: 260,
-    passengers: 4,
-    departureTime: 'As soon as possible',
-    offeredFare: 13800,
-    paymentMethod: 'cash',
-    rideType: 'Fast pickup',
-    note: 'Family trip with luggage',
-  },
-  {
-    id: 'ic_demo_2',
-    riderName: 'Muhammad Usman',
-    riderPhone: '+92 301 9876543',
-    riderRating: 4.85,
-    ordersCount: 44,
-    fromCity: 'Arifwala City Adda',
-    toCity: 'Islamabad G-9 Markaz, Islamabad',
-    distanceKm: 390,
-    passengers: 3,
-    departureTime: 'Today at 4:00 PM',
-    offeredFare: 16500,
-    paymentMethod: 'easypaisa',
-    rideType: 'Private ride',
-  },
-  {
-    id: 'ic_demo_3',
-    riderName: 'Rashid Minhas',
-    riderPhone: '+92 305 5551122',
-    riderRating: 4.92,
-    ordersCount: 62,
-    fromCity: 'Multan Ghanta Ghar',
-    toCity: 'Lahore Badshahi Mosque, Lahore',
-    distanceKm: 340,
-    passengers: 2,
-    departureTime: 'Tomorrow morning',
-    offeredFare: 11200,
-    paymentMethod: 'cash',
-    rideType: 'Fast pickup',
-  },
-];
-
 interface DriverCityToCityPanelProps {
   selectedCities: string[];
   commissionPct: number;
@@ -225,14 +176,7 @@ export function DriverCityToCityPanel({
     if (!accepted) return;
     setClaimedIds((prev) => [...prev, lead.id]);
     setAcceptedOrdersCount((c) => c + 1);
-    const fee = autoDeductCommission
-      ? Math.round((lead.offeredFare * commissionPct) / 100)
-      : 0;
-    onNotify(
-      autoDeductCommission && fee > 0
-        ? `Accepted! ${formatINR(fee)} commission auto-cut. Call rider: ${lead.riderPhone}`
-        : `City to City request accepted! Sawari phone: ${lead.riderPhone}`
-    );
+    onNotify(`City to City request accepted! Sawari phone: ${lead.riderPhone}`);
   };
 
   const handlePurchasePass = () => { if (walletBalance < 650) { onNotify('Insufficient Driver Wallet balance. Please top up Rs. 650 in your Driver Wallet first, then activate City to City.'); return; } onWithdrawWallet?.(650);

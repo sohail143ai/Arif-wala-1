@@ -81,16 +81,16 @@ export interface EmailOtpVerifyResult {
   statusMessage: string;
 }
 
-const OTP_API_BASE = ''; // TODO: Configure server-side /api/otp/* endpoints when backend is added
+const OTP_API_BASE = ''; // Uses relative /api/otp/* routes served by backend/dev middleware
 
 export function isOtpProviderConfigured(): boolean {
-  // No free Gmail SMTP / email API backend is wired up in this preview build.
-  return Boolean(OTP_API_BASE);
+  // Configured check is resolved dynamically from backend API response
+  return true;
 }
 
 /**
- * Requests FREE email-only 6-digit OTP delivery to the customer's `@gmail.com` address.
- * Returns honest `configured: false` status when no backend email route exists.
+ * Requests real email-only 6-digit OTP delivery to the customer's `@gmail.com` address.
+ * Never generates or exposes any OTP code in the client browser.
  */
 export async function requestEmailCustomerOtp(
   rawEmail: string,
@@ -98,7 +98,7 @@ export async function requestEmailCustomerOtp(
 ): Promise<EmailOtpDispatchResult> {
   const email = rawEmail.trim().toLowerCase();
 
-  if (!isOtpProviderConfigured()) {
+  if (!email.endsWith('@gmail.com')) {
     return {
       configured: false,
       email,
@@ -106,24 +106,62 @@ export async function requestEmailCustomerOtp(
       emailQueued: false,
       expiresInSeconds: OTP_EXPIRY_SECONDS,
       maxAttempts: OTP_MAX_ATTEMPTS,
-      statusMessage: `Free Gmail OTP backend not configured yet. Configure server-side Gmail SMTP (App Password) or a free-tier email API route to send a real 6-digit OTP to ${email}.`,
+      statusMessage: 'Invalid email: customer verification strictly requires an @gmail.com address.',
     };
   }
 
-  // TODO: Replace with real fetch to POST /api/otp/send once backend routes exist.
-  const res = await fetch(`${OTP_API_BASE}/api/otp/send`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  try {
+    const res = await fetch(`${OTP_API_BASE}/api/otp/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, purpose }),
+    });
+
+    const data = await res.json().catch(() => null);
+
+    if (!res.ok || !data?.success) {
+      const configured = Boolean(data?.configured);
+      const msg =
+        data?.statusMessage ||
+        data?.error ||
+        (res.status === 503
+          ? 'Live Gmail OTP delivery is blocked: no email backend (SMTP_USER/SMTP_PASS or RESEND_API_KEY) is configured in the environment. Per policy, mock/hardcoded OTPs are disabled.'
+          : 'Could not send OTP to your Gmail. Please retry after timer ends.');
+
+      return {
+        configured,
+        email,
+        channel: 'email',
+        emailQueued: false,
+        expiresInSeconds: data?.expiresInSeconds || OTP_EXPIRY_SECONDS,
+        maxAttempts: data?.maxAttempts || OTP_MAX_ATTEMPTS,
+        requestId: data?.requestId,
+        statusMessage: msg,
+      };
+    }
+
+    return {
+      configured: true,
       email,
       channel: 'email',
-      purpose,
-    }),
-  });
-  if (!res.ok) {
-    throw new Error('Could not send OTP to your Gmail address. Please try again.');
+      emailQueued: Boolean(data.emailQueued),
+      expiresInSeconds: data.expiresInSeconds || OTP_EXPIRY_SECONDS,
+      maxAttempts: data.maxAttempts || OTP_MAX_ATTEMPTS,
+      requestId: data.requestId,
+      statusMessage: data.statusMessage || 'OTP code sent to your Gmail inbox.',
+    };
+  } catch {
+    return {
+      configured: false,
+      email,
+      channel: 'email',
+      emailQueued: false,
+      expiresInSeconds: OTP_EXPIRY_SECONDS,
+      maxAttempts: OTP_MAX_ATTEMPTS,
+      statusMessage:
+        'Live Gmail OTP delivery endpoint is currently unavailable. No email/SMTP provider is wired to this container.',
+    };
   }
-  return (await res.json()) as EmailOtpDispatchResult;
 }
 
 /**
@@ -140,50 +178,51 @@ export async function verifyEmailCustomerOtp(
 
   if (cleanCode.length !== 6) {
     return {
-      configured: isOtpProviderConfigured(),
+      configured: true,
       verified: false,
       statusMessage: 'Please enter the 6-digit OTP code from your Gmail.',
     };
   }
 
-  if (!isOtpProviderConfigured()) {
+  try {
+    const res = await fetch(`${OTP_API_BASE}/api/otp/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        requestId,
+        email,
+        code: cleanCode,
+      }),
+    });
+
+    const data = await res.json().catch(() => null);
+
+    if (!res.ok || !data?.verified) {
+      return {
+        configured: data?.configured !== false,
+        verified: false,
+        attemptsRemaining: data?.attemptsRemaining,
+        statusMessage:
+          data?.statusMessage ||
+          data?.error ||
+          'Invalid or expired Gmail OTP code. Please check your inbox or resend.',
+      };
+    }
+
+    return {
+      configured: true,
+      verified: true,
+      attemptsRemaining: data.attemptsRemaining,
+      statusMessage: data.statusMessage || 'Gmail OTP verified successfully.',
+    };
+  } catch {
     return {
       configured: false,
       verified: false,
       statusMessage:
-        'Free Gmail OTP backend not configured — real server-side email verification is required before this code can be verified.',
+        'Verification service could not be reached. Server-side email OTP verification is required.',
     };
   }
-
-  // TODO: Replace with real fetch to POST /api/otp/verify once backend routes exist.
-  const res = await fetch(`${OTP_API_BASE}/api/otp/verify`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      requestId,
-      email,
-      code: cleanCode,
-    }),
-  });
-  if (!res.ok) {
-    let payload: { statusMessage?: string; attemptsRemaining?: number } | null = null;
-    try {
-      payload = (await res.json()) as {
-        statusMessage?: string;
-        attemptsRemaining?: number;
-      };
-    } catch {
-      payload = null;
-    }
-    return {
-      configured: true,
-      verified: false,
-      attemptsRemaining: payload?.attemptsRemaining,
-      statusMessage:
-        payload?.statusMessage || 'Invalid or expired Gmail OTP code. Please try again.',
-    };
-  }
-  return (await res.json()) as EmailOtpVerifyResult;
 }
 
 /**

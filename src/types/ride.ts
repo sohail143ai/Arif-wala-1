@@ -119,7 +119,19 @@ export interface VehicleOption {
   capacityLabel: string;
   baseFare: number;
   perKmRate: number;
+  perMinRate?: number;
   minFare: number;
+  surgeCap?: number;
+  active?: boolean;
+  capacity?: number;
+  nameUr?: string;
+  imageKey?: string;
+  approvedVehicleId?: string;
+  vehicleMake?: string;
+  vehicleModel?: string;
+  vehicleImage?: string;
+  adminRideTypeId?: string;
+  adminCategoryKey?: string;
   etaBaseMin: number;
   speedKmh: number;
   category: 'city' | 'freight' | 'intercity';
@@ -158,6 +170,30 @@ export interface ChatMessage {
   time: string;
 }
 
+export interface FareBreakdownSnapshot {
+  currency: string;
+  distanceKm: number;
+  durationMin: number;
+  baseFare: number;
+  perKmRate: number;
+  perMinRate: number;
+  minFare: number;
+  distanceCharge: number;
+  timeCharge: number;
+  extrasCharge: number;
+  rawMeteredFare: number;
+  minFareApplied: boolean;
+  baseSubtotal: number;
+  surgeMultiplierApplied: number;
+  surgeFlatApplied: number;
+  zoneFlatApplied: number;
+  promoDiscountApplied: number;
+  subtotal: number;
+  taxPercent: number;
+  tax: number;
+  total: number;
+}
+
 export interface ActiveRide {
   id: string;
   vehicleId: VehicleId;
@@ -182,6 +218,23 @@ export interface ActiveRide {
   driverProgress: number; // 0..1 animation progress
   startedAt: number;
   messages: ChatMessage[];
+  /** Client-only snapshot captured for post-completion receipt display (never written to Firestore). */
+  fareBreakdown?: FareBreakdownSnapshot;
+}
+
+export interface StoredFareComponents {
+  currency?: string;
+  baseFare?: number;
+  distanceCharge?: number;
+  timeCharge?: number;
+  extrasCharge?: number;
+  surgeMultiplier?: number;
+  surcharge?: number;
+  discount?: number;
+  subtotal?: number;
+  taxPercent?: number;
+  tax?: number;
+  total?: number;
 }
 
 export interface CompletedRide {
@@ -207,6 +260,10 @@ export interface CompletedRide {
   rating?: number;
   status: 'completed' | 'cancelled';
   note?: string;
+  /** Optional stored/session snapshot for completed ride breakdown display. */
+  fareBreakdown?: FareBreakdownSnapshot;
+  /** Read-only partial fare components extracted from already-stored Firestore fields when present. */
+  storedFare?: StoredFareComponents;
 }
 
 export interface DriverRequestItem {
@@ -248,12 +305,69 @@ export interface SavedPlace {
   lng?: number;
 }
 
+export type WalletTransactionType =
+  | 'topup'
+  | 'topup_request'
+  | 'ride'
+  | 'driver_earning'
+  | 'payout'
+  | 'commission'
+  | 'tax';
+
+export type WalletTransactionStatus =
+  | 'completed'
+  | 'pending_verification'
+  | 'approved'
+  | 'rejected';
+
+export interface BankTopUpConfig {
+  docId?: string;
+  bankName: string;
+  nameEn?: string;
+  accountTitle: string;
+  iban: string;
+  accountNumber?: string;
+  branch?: string;
+  branchCode?: string;
+  instructions?: string;
+  providerKey?: string;
+  category?: string;
+  minAmount?: number;
+  maxAmount?: number;
+  feePercent?: number;
+  supportsCollection?: boolean;
+  supportsPayout?: boolean;
+  active: boolean;
+  updatedAtMs: number;
+}
+
 export interface WalletTransaction {
   id: string;
   title: string;
   date: string;
-  amount: number; // positive = credit, negative = debit
-  type: 'topup' | 'ride' | 'driver_earning';
+  amount: number; // positive = credit/requested amount, negative = debit
+  type: WalletTransactionType;
+  status?: WalletTransactionStatus;
+  rideId?: string;
+  paymentMethod?: PaymentMethod;
+  bankName?: string;
+  accountRef?: string;
+  receiptId?: string;
+  receiptPath?: string;
+  receiptFileName?: string;
+  receiptContentType?: string;
+  receiptSizeBytes?: number;
+  transferRef?: string;
+  transferDate?: string;
+  reviewedBy?: string;
+  reviewedAtMs?: number;
+  reviewNote?: string;
+  fareAmount?: number;
+  commissionAmount?: number;
+  taxAmount?: number;
+  netEffect?: number;
+  balanceAfter?: number;
+  createdAtMs?: number;
 }
 
 export type DriverDocumentKey =
@@ -269,24 +383,70 @@ export type DriverDocumentKey =
 export interface DriverRegistrationData {
   fullName: string;
   phone: string;
+  email?: string;
   city: string;
   vehicleType: VehicleId;
   vehicleModel: string;
+  approvedVehicleId?: string;
+  vehicleMake?: string;
+  vehicleOrigin?: 'Pakistan-assembled' | 'JDM';
   plateNumber: string;
   cnicNumber: string;
   licenseNumber: string;
   documents: Partial<Record<DriverDocumentKey, string>>;
-  registrationStatus: 'draft' | 'submitted' | 'verified';
+  cnicFrontDocId?: string;
+  cnicBackDocId?: string;
+  livePhotoDocId?: string;
+  hasPhoto?: boolean;
+  hasCnicFront?: boolean;
+  hasCnicBack?: boolean;
+  hasLicenseFront?: boolean;
+  hasLicenseBack?: boolean;
+  hasVehiclePhotoFront?: boolean;
+  hasVehiclePhotoSide?: boolean;
+  hasVehicleDocument?: boolean;
+  docsCount?: number;
+  lat?: number;
+  lng?: number;
+  updatedAtMs?: number;
+  registrationStatus: 'draft' | 'submitted' | 'verified' | 'rejected';
+  rejectionReason?: string;
   submittedAt?: number;
   paymentAccounts?: DriverPaymentAccounts;
   intercityCities?: string[];
+}
+
+export type DriverReadinessKey = 'registration' | 'vehicle' | 'location' | 'wallet';
+
+export interface DriverChecklistItem {
+  key: DriverReadinessKey;
+  title: string;
+  ready: boolean;
+  blocksOnline: boolean;
+  blocksAccept: boolean;
+  statusLabel: string;
+  detail: string;
+  ctaLabel?: string;
+}
+
+export interface DriverReadinessReport {
+  canGoOnline: boolean;
+  canAcceptRides: boolean;
+  onlineBlockers: DriverReadinessKey[];
+  items: DriverChecklistItem[];
+  docsCount: number;
+  missingVehicleFields: string[];
+  missingDocGroups: string[];
+  walletDueAmount: number;
+  resolvedCityLabel: string;
 }
 
 export type CustomerVerificationStatus =
   | 'unregistered'
   | 'pending_approval'
   | 'otp_sent'
-  | 'verified';
+  | 'verified'
+  | 'rejected';
 
 export interface CustomerProfile {
   fullName: string;
@@ -296,7 +456,16 @@ export interface CustomerProfile {
   photoDataUrl?: string;
   cnicFrontDataUrl?: string;
   cnicBackDataUrl?: string;
+  cnicFrontDocId?: string;
+  cnicBackDocId?: string;
+  livePhotoDocId?: string;
+  hasPhoto?: boolean;
+  hasCnicFront?: boolean;
+  hasCnicBack?: boolean;
+  otpVerified?: boolean;
+  livePhotoConfirmed?: boolean;
   status: CustomerVerificationStatus;
+  rejectionReason?: string;
   otpCode?: string;
   otpExpiresAt?: number;
   adminApprovedAt?: number;
@@ -381,6 +550,21 @@ export interface DriverSettlementReceipt {
 
 export type ServerConnectionStatus = 'connecting' | 'connected' | 'offline';
 
+export type AdminFareRuleType = 'peak_surge' | 'promo_discount' | 'zone_surcharge';
+
+export interface PlatformSettings {
+  currency: string;
+  commissionPercent: number;
+  taxPercent: number;
+  surgeEnabled: boolean;
+  cancellationFee: number;
+  dispatchRadiusKm?: number;
+  defaultCity?: string;
+  appNameEn?: string;
+  appNameUr?: string;
+  updatedAtMs: number;
+}
+
 export interface FareRuleItem {
   id: string;
   vehicleId: VehicleId;
@@ -390,6 +574,11 @@ export interface FareRuleItem {
   minFare: number;
   active: boolean;
   updatedAtMs: number;
+  // Live Admin fareRules/{id} schema
+  ruleType?: AdminFareRuleType;
+  multiplier?: number;
+  flatAdjustment?: number;
+  activeWindow?: string;
 }
 
 export interface RideTypeItem {
@@ -403,6 +592,20 @@ export interface RideTypeItem {
   minFare: number;
   active: boolean;
   updatedAtMs: number;
+  // Live Admin rideTypes/{id} schema
+  rawId?: string;
+  nameEn?: string;
+  nameUr?: string;
+  perMinRate?: number;
+  surgeCap?: number;
+  capacity?: number;
+  imageKey?: string;
+  approvedVehicleId?: string;
+  vehicleMake?: string;
+  vehicleModel?: string;
+  vehicleImage?: string;
+  descriptionEn?: string;
+  descriptionUr?: string;
 }
 
 export interface CampaignItem {

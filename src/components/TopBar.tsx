@@ -1,4 +1,4 @@
-import { Menu, Settings } from 'lucide-react';
+import { Menu } from 'lucide-react';
 import { AppSection, UserRole } from '../types/ride';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ServerStatusBadge } from './ServerStatusBadge';
@@ -10,8 +10,6 @@ interface TopBarProps {
   onOpenDrawer: () => void;
   onPrimaryAction: () => void;
   onOpenTafseel?: () => void;
-  onOpenDriverSettings?: () => void;
-  driverDocsIncomplete?: boolean;
   hasActiveRide: boolean;
   isDriverOnline: boolean;
 }
@@ -31,9 +29,6 @@ export function TopBar({
   onSelectSection,
   onOpenDrawer,
   onPrimaryAction,
-  onOpenTafseel,
-  onOpenDriverSettings,
-  driverDocsIncomplete = false,
   hasActiveRide,
   isDriverOnline,
 }: TopBarProps) {
@@ -77,7 +72,7 @@ export function TopBar({
           role="switch"
           aria-checked={isDriverOnline}
           onClick={onPrimaryAction}
-          aria-label={isDriverOnline ? 'Switch driver radar offline' : 'Switch driver radar online'}
+          aria-label={isDriverOnline ? 'Switch driver offline' : 'Switch driver online'}
           className="relative inline-flex h-11 min-w-[196px] items-center rounded-full bg-[#262924] p-1 ring-1 ring-white/10 transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B6FF1A]"
         >
           <span

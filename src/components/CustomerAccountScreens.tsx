@@ -12,7 +12,6 @@ import {
   LogOut,
   MessageCircle,
   Moon,
-  PhoneCall,
   Plus,
   ShieldAlert,
   ShieldCheck,
@@ -45,7 +44,7 @@ export interface NotificationPrefs {
 
 export interface SavedPaymentItem {
   id: string;
-  type: 'cash' | 'wallet' | 'card';
+  type: 'cash' | 'easypaisa' | 'jazzcash' | 'meezan';
   label: string;
   detail: string;
   isDefault: boolean;
@@ -69,6 +68,7 @@ interface CustomerAccountScreensProps {
   onBack: () => void;
   onNotify: (msg: string) => void;
   onOpenTafseel?: () => void;
+  onOpenSupport?: () => void;
 }
 
 const FAQS = [
@@ -82,7 +82,7 @@ const FAQS = [
   },
   {
     q: 'Payment ke kaunse tarike available hain?',
-    a: 'Cash, EasyPaisa, JazzCash, aur Bank / Card transfer sab available hain. Trip complete hone par payment summary screen par nazar aati hai.',
+    a: 'Rides ke liye Cash aur wallet ke liye EasyPaisa, JazzCash, aur Meezan Bank transfer available hain. Trip complete hone par payment summary screen par nazar aati hai.',
   },
   {
     q: 'Emergency mein kya karna chahiye?',
@@ -108,6 +108,7 @@ export function CustomerAccountScreens({
   onBack,
   onNotify,
   onOpenTafseel,
+  onOpenSupport,
 }: CustomerAccountScreensProps) {
   const [tab, setTab] = useState<AccountScreenTab>(initialTab);
   const [firstName, setFirstName] = useState(profile.fullName.split(' ')[0] || '');
@@ -118,11 +119,12 @@ export function CustomerAccountScreens({
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const [paymentMethods, setPaymentMethods] = useState<SavedPaymentItem[]>([
-    { id: 'pm_cash', type: 'cash', label: 'Cash', detail: 'Pay directly to driver', isDefault: true },
-    { id: 'pm_wallet', type: 'wallet', label: 'Mobile Wallet', detail: 'EasyPaisa / JazzCash', isDefault: false },
-    { id: 'pm_card', type: 'card', label: 'Card / Bank', detail: 'Debit or credit transfer', isDefault: false },
+    { id: 'pm_cash', type: 'cash', label: 'Cash', detail: 'Pay directly to driver on rides', isDefault: true },
+    { id: 'pm_easypaisa', type: 'easypaisa', label: 'EasyPaisa', detail: 'Mobile wallet', isDefault: false },
+    { id: 'pm_jazzcash', type: 'jazzcash', label: 'JazzCash', detail: 'Mobile wallet', isDefault: false },
+    { id: 'pm_meezan', type: 'meezan', label: 'Meezan Bank', detail: 'Bank transfer (verified receipt)', isDefault: false },
   ]);
-  const [newMethodLabel, setNewMethodLabel] = useState('');
+  const [newMethodType, setNewMethodType] = useState<'easypaisa' | 'jazzcash' | 'meezan'>('easypaisa');
   const [newMethodDetail, setNewMethodDetail] = useState('');
   const [showAddMethod, setShowAddMethod] = useState(false);
 
@@ -157,21 +159,25 @@ export function CustomerAccountScreens({
   };
 
   const handleAddPayment = () => {
-    if (!newMethodLabel.trim() || !newMethodDetail.trim()) {
-      onNotify('Method ka naam aur number darj karein');
+    if (!newMethodDetail.trim()) {
+      onNotify('Account number ya IBAN darj karein');
       return;
     }
+    const labelMap: Record<'easypaisa' | 'jazzcash' | 'meezan', string> = {
+      easypaisa: 'EasyPaisa',
+      jazzcash: 'JazzCash',
+      meezan: 'Meezan Bank',
+    };
     setPaymentMethods((prev) => [
       ...prev,
       {
         id: `pm_${Date.now()}`,
-        type: 'wallet',
-        label: newMethodLabel.trim(),
+        type: newMethodType,
+        label: labelMap[newMethodType],
         detail: newMethodDetail.trim(),
         isDefault: false,
       },
     ]);
-    setNewMethodLabel('');
     setNewMethodDetail('');
     setShowAddMethod(false);
     onNotify('Payment method added');
@@ -224,11 +230,11 @@ export function CustomerAccountScreens({
           <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-900">
             {[
               { id: 'edit_profile' as AccountScreenTab, label: 'Edit profile', sub: profile.fullName || 'Add name & photo', Icon: User },
-              { id: 'payments' as AccountScreenTab, label: 'Payment methods', sub: 'Cash, Wallet, Card', Icon: CreditCard },
+              { id: 'payments' as AccountScreenTab, label: 'Payment methods', sub: 'Cash, EasyPaisa, JazzCash, Meezan Bank', Icon: CreditCard },
               { id: 'saved_places' as AccountScreenTab, label: 'Saved places', sub: `${savedPlaces.length} saved`, Icon: Bookmark },
               { id: 'notifications' as AccountScreenTab, label: 'Notifications', sub: 'Ride alerts, offers & sound', Icon: Bell },
               { id: 'privacy' as AccountScreenTab, label: 'Privacy & account', sub: 'Policy, terms, delete account', Icon: ShieldCheck },
-              { id: 'help' as AccountScreenTab, label: 'Help & support', sub: 'FAQ, WhatsApp & call', Icon: Headphones },
+              { id: 'help' as AccountScreenTab, label: 'Help & support', sub: 'FAQ & in-app support chat', Icon: Headphones },
             ].map(({ id, label, sub, Icon }) => (
               <button
                 key={id}
@@ -412,7 +418,7 @@ export function CustomerAccountScreens({
                   <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-800 dark:bg-neutral-800 dark:text-white">
                     {m.type === 'cash' ? (
                       <Banknote className="h-4.5 w-4.5" />
-                    ) : m.type === 'wallet' ? (
+                    ) : m.type === 'easypaisa' || m.type === 'jazzcash' ? (
                       <Smartphone className="h-4.5 w-4.5" />
                     ) : (
                       <Wallet className="h-4.5 w-4.5" />
@@ -441,18 +447,23 @@ export function CustomerAccountScreens({
             </button>
           ) : (
             <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5 dark:border-neutral-800 dark:bg-neutral-900">
-              <input
-                type="text"
-                value={newMethodLabel}
-                onChange={(e) => setNewMethodLabel(e.target.value)}
-                placeholder="Method name (e.g. EasyPaisa)"
-                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
-              />
+              <select
+                value={newMethodType}
+                onChange={(e) =>
+                  setNewMethodType(e.target.value as 'easypaisa' | 'jazzcash' | 'meezan')
+                }
+                aria-label="Select payment method"
+                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
+              >
+                <option value="easypaisa">EasyPaisa</option>
+                <option value="jazzcash">JazzCash</option>
+                <option value="meezan">Meezan Bank</option>
+              </select>
               <input
                 type="text"
                 value={newMethodDetail}
                 onChange={(e) => setNewMethodDetail(e.target.value)}
-                placeholder="Number or IBAN"
+                placeholder={newMethodType === 'meezan' ? 'Meezan Bank IBAN / Account' : 'Mobile number (03XXXXXXXXX)'}
                 className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-xs outline-none dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
               />
               <div className="flex gap-2">
@@ -647,43 +658,35 @@ export function CustomerAccountScreens({
 
       {tab === 'help' && (
         <div className="space-y-3">
-          {/* Direct WhatsApp Customer Care Card */}
+          {/* In-App Customer Support Chat Card */}
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-4 space-y-2.5 dark:border-emerald-900/60 dark:bg-emerald-950/40">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#25D366] text-white shadow-sm">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-[#A7F432] shadow-sm">
                 <MessageCircle className="h-5 w-5" strokeWidth={2.4} />
               </div>
               <div className="min-w-0">
                 <div className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
-                  WhatsApp Customer Care
+                  In-App Customer Support
                 </div>
                 <p className="text-[11px] text-slate-600 dark:text-neutral-300">
-                  Booking ya ride help ke liye seedha WhatsApp par rabta karein
+                  Booking, fare, wallet ya ride help ke liye yahan in-app message bhejein
                 </p>
               </div>
             </div>
-            <div className="flex gap-2">
-              <a
-                href={`https://wa.me/923001234567?text=${encodeURIComponent(
-                  `Assalam-o-Alaikum Arifwala PK Customer Care! Mujhe madad chahiye. Name: ${
-                    profile.fullName || 'Customer'
-                  }, Phone: ${profile.phone || 'N/A'}`
-                )}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 text-xs font-extrabold text-white shadow-sm transition-colors hover:bg-[#1ebe5d]"
-              >
-                <MessageCircle className="h-4 w-4" strokeWidth={2.4} />
-                Chat on WhatsApp Support
-              </a>
-              <a
-                href="tel:+923001234567"
-                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white"
-              >
-                <PhoneCall className="h-3.5 w-3.5 text-emerald-600" />
-                Call Support
-              </a>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenSupport) {
+                  onOpenSupport();
+                } else {
+                  onNotify('Message Support chat is ready.');
+                }
+              }}
+              className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#A7F432] px-4 text-xs font-extrabold text-slate-950 shadow-sm transition-colors hover:bg-[#95E31F] cursor-pointer"
+            >
+              <MessageCircle className="h-4 w-4" strokeWidth={2.4} />
+              Message Support
+            </button>
           </div>
 
           <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-900">

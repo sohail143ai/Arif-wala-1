@@ -38,6 +38,8 @@ export function CustomerCnicImagesCapture({
 
   const bothReady = Boolean(frontDataUrl && backDataUrl);
 
+  const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10MB limit
+
   const handleFileChange = async (
     slot: 'front' | 'back',
     e: ChangeEvent<HTMLInputElement>
@@ -54,10 +56,38 @@ export function CustomerCnicImagesCapture({
       return;
     }
 
+    if (file.size > MAX_FILE_SIZE_BYTES) {
+      setSlotReadError((prev) => ({
+        ...prev,
+        [slot]: 'Image file is too large (maximum 10MB). Please select a smaller photo.',
+      }));
+      return;
+    }
+
     setSlotReadError((prev) => ({ ...prev, [slot]: undefined }));
     setProcessingSlot(slot);
     try {
       const compressed = await compressImageFile(file, 720, 0.72);
+
+      // Verify that Front and Back are distinct images
+      if (slot === 'back' && frontDataUrl && compressed === frontDataUrl) {
+        setSlotReadError((prev) => ({
+          ...prev,
+          back: 'CNIC Front and Back photos cannot be the same image. Please upload a separate photo of the back side.',
+        }));
+        onNotify?.('Error: Front and Back photos cannot be the same image');
+        return;
+      }
+
+      if (slot === 'front' && backDataUrl && compressed === backDataUrl) {
+        setSlotReadError((prev) => ({
+          ...prev,
+          front: 'CNIC Front and Back photos cannot be the same image. Please upload a separate photo of the front side.',
+        }));
+        onNotify?.('Error: Front and Back photos cannot be the same image');
+        return;
+      }
+
       if (slot === 'front') {
         onFrontChange(compressed);
         onNotify?.('CNIC Card Front photo saved');
@@ -209,9 +239,9 @@ export function CustomerCnicImagesCapture({
       <p className="flex items-start gap-1.5 text-[10px] leading-snug text-slate-500 dark:text-neutral-400">
         <Lock className="mt-0.5 h-3 w-3 shrink-0 text-emerald-700 dark:text-[#A7F432]" />
         <span>
-          Admin review only — CNIC photos are never shown to drivers, other customers, or
-          public ride screens. (Cloud storage backend not configured yet; kept locally in
-          preview state only.)
+          Stored securely in restricted Firestore identity records — readable only by you
+          and Admin for verification. Never shown to other drivers, passengers, or public
+          screens.
         </span>
       </p>
     </div>

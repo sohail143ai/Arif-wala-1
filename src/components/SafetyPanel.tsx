@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { LifeBuoy, MessageSquare, Mic, PhoneCall, ShieldCheck, Square, X } from 'lucide-react';
 
-interface SafetyPanelProps { open: boolean; onClose: () => void; onNotify: (msg: string) => void; role: 'Driver' | 'Customer'; }
+interface SafetyPanelProps { open: boolean; onClose: () => void; onNotify: (msg: string) => void; role: 'Driver' | 'Customer'; onOpenSupport?: () => void; }
 
-export default function SafetyPanel({ open, onClose, onNotify, role }: SafetyPanelProps) {
+export default function SafetyPanel({ open, onClose, onNotify, role, onOpenSupport }: SafetyPanelProps) {
   const [autoRecording, setAutoRecording] = useState(true);
   const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
@@ -74,9 +74,11 @@ export default function SafetyPanel({ open, onClose, onNotify, role }: SafetyPan
           <button type="button" onClick={onClose} aria-label="Close Safety" className="rounded-full bg-white/10 p-2"><X size={18} /></button>
         </div>
 
-        <button type="button" onClick={() => onNotify('BidDrive Support: please describe your safety issue. Support will help you on this ride.')} className="mb-3 flex w-full items-center gap-3 rounded-2xl bg-white/10 p-4 text-left font-bold">
-          <LifeBuoy className="text-lime-300" /> Support <span className="ml-auto text-xs font-semibold text-slate-300">24/7 help</span>
-        </button>
+        {role === 'Customer' && (
+          <button type="button" onClick={() => { if (onOpenSupport) { onClose(); onOpenSupport(); } else { onNotify('BidDrive Support: please describe your safety issue. Support will help you on this ride.'); } }} className="mb-3 flex w-full items-center gap-3 rounded-2xl bg-white/10 p-4 text-left font-bold hover:bg-white/15 cursor-pointer">
+            <LifeBuoy className="text-lime-300" /> Message Support <span className="ml-auto text-xs font-semibold text-slate-300">24/7 in-app</span>
+          </button>
+        )}
 
         <a href="tel:15" className="mb-3 flex w-full items-center gap-3 rounded-2xl bg-red-600 p-4 font-black text-white">
           <PhoneCall /> Emergency Call 15 <span className="ml-auto text-xs">Police</span>

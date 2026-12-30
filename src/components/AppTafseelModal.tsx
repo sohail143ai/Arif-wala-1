@@ -10,11 +10,10 @@ import {
   Headphones,
   Info,
   MapPin,
-  PhoneCall,
+  MessageCircle,
   Receipt,
   Shield,
   ShieldCheck,
-  Smartphone,
   Truck,
   Users,
   Wallet,
@@ -26,6 +25,7 @@ interface AppTafseelModalProps {
   onClose: () => void;
   onStartRide?: () => void;
   onSwitchDriver?: () => void;
+  onOpenSupport?: () => void;
 }
 
 type TafseelTab = 'about' | 'services' | 'bidding' | 'driver' | 'safety' | 'contact';
@@ -35,6 +35,7 @@ export function AppTafseelModal({
   onClose,
   onStartRide,
   onSwitchDriver,
+  onOpenSupport,
 }: AppTafseelModalProps) {
   const [activeTab, setActiveTab] = useState<TafseelTab>('about');
   const [lang, setLang] = useState<'ur' | 'en'>('ur');
@@ -106,7 +107,7 @@ export function AppTafseelModal({
             { id: 'bidding' as const, ur: 'کرایہ کیسے طے ہوتا ہے؟', en: 'Fare Bidding' },
             { id: 'driver' as const, ur: 'ڈرائیور اور کمائی', en: 'Driver Guide' },
             { id: 'safety' as const, ur: 'تحفظ اور 1122', en: 'Safety' },
-            { id: 'contact' as const, ur: 'رابطہ اور ہیلپ لائن', en: 'Helpline' },
+            { id: 'contact' as const, ur: 'ان ایپ سپورٹ', en: 'Support' },
           ].map((tab) => {
             const isActive = activeTab === tab.id;
             return (
@@ -333,7 +334,7 @@ export function AppTafseelModal({
                     <span>
                       {lang === 'ur'
                         ? 'جاز کیش، ایزی پیسہ، یا بینک اکاؤنٹ کے ذریعے فوری روزانہ کیش آؤٹ۔'
-                        : 'Daily wallet cash-outs via JazzCash, EasyPaisa, or direct Bank IBAN.'}
+                        : 'Daily wallet cash-outs via EasyPaisa, JazzCash, or Meezan Bank IBAN.'}
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
@@ -444,37 +445,38 @@ export function AppTafseelModal({
             </div>
           )}
 
-          {/* TAB 6: CONTACT & HELPLINE */}
+          {/* TAB 6: IN-APP SUPPORT & OFFICE DESK */}
           {activeTab === 'contact' && (
             <div className="space-y-4">
               <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900 space-y-3">
                 <h4 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-                  {lang === 'ur' ? 'مرکزی رابطہ اور ہیلپ لائن' : 'Central Support & Office Desk'}
+                  {lang === 'ur' ? 'ان ایپ سپورٹ اور دفتر' : 'In-App Support & Office Desk'}
                 </h4>
                 <div className="space-y-2.5 text-xs">
-                  <a
-                    href="tel:+923001234567"
-                    className="flex items-center justify-between rounded-xl bg-slate-50 p-3 hover:bg-emerald-50 dark:bg-neutral-800"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <PhoneCall className="h-4 w-4 text-emerald-600" />
-                      <span className="font-semibold text-slate-900 dark:text-white">24/7 Call Helpline</span>
-                    </div>
-                    <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">+92 300 1234567</span>
-                  </a>
+                  {onOpenSupport && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenSupport();
+                      }}
+                      className="flex min-h-[46px] w-full items-center justify-between rounded-xl bg-[#A7F432] px-4 py-3 text-slate-950 font-extrabold shadow-sm hover:bg-[#95E31F] transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <MessageCircle className="h-4 w-4 text-slate-950" />
+                        <span>{lang === 'ur' ? 'میسج سپورٹ کھولیں' : 'Message Support (In-App)'}</span>
+                      </div>
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  )}
 
-                  <a
-                    href="https://wa.me/923001234567"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center justify-between rounded-xl bg-slate-50 p-3 hover:bg-emerald-50 dark:bg-neutral-800"
-                  >
+                  <div className="flex items-center justify-between rounded-xl bg-slate-50 p-3 dark:bg-neutral-800">
                     <div className="flex items-center gap-2.5">
-                      <Smartphone className="h-4 w-4 text-emerald-600" />
-                      <span className="font-semibold text-slate-900 dark:text-white">WhatsApp Support</span>
+                      <Headphones className="h-4 w-4 text-emerald-600" />
+                      <span className="font-semibold text-slate-900 dark:text-white">In-App Helpdesk</span>
                     </div>
-                    <span className="font-bold text-emerald-700 dark:text-emerald-400">Chat Now</span>
-                  </a>
+                    <span className="font-bold text-emerald-700 dark:text-emerald-400">24/7 In-App Chat</span>
+                  </div>
 
                   <div className="flex items-center justify-between rounded-xl bg-slate-50 p-3 dark:bg-neutral-800">
                     <div className="flex items-center gap-2.5">
@@ -487,7 +489,7 @@ export function AppTafseelModal({
                   <div className="flex items-center justify-between rounded-xl bg-slate-50 p-3 dark:bg-neutral-800">
                     <div className="flex items-center gap-2.5">
                       <Headphones className="h-4 w-4 text-emerald-600" />
-                      <span className="font-semibold text-slate-900 dark:text-white">Admin / Official Email</span>
+                      <span className="font-semibold text-slate-900 dark:text-white">Official Email</span>
                     </div>
                     <span className="font-mono text-xs text-slate-600 dark:text-neutral-300">amir81467153@gmail.com</span>
                   </div>

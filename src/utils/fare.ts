@@ -1,5 +1,10 @@
 import { DRIVER_ROSTER, VEHICLE_OPTIONS } from '../data/mockData';
 import { CityLocation, DriverOffer, VehicleId } from '../types/ride';
+import {
+  calculateAdminFareEstimate,
+  getDefaultCategoryKeyForVehicleId,
+  getFallbackRideCategory,
+} from './adminFareEngine';
 
 export function getVehicleOption(vehicleId: VehicleId) {
   return VEHICLE_OPTIONS.find((v) => v.id === vehicleId) ?? VEHICLE_OPTIONS[0];
@@ -44,26 +49,30 @@ export function calculateDurationMin(distanceKm: number, vehicleId: VehicleId): 
 export function calculateRecommendedFare(params: {
   vehicleId: VehicleId;
   distanceKm: number;
+  durationMin?: number;
   cargoWeightKg?: number;
   helpersCount?: number;
   isRoundTrip?: boolean;
 }): number {
-  const { vehicleId, distanceKm, cargoWeightKg = 0, helpersCount = 0, isRoundTrip = false } = params;
-  const v = getVehicleOption(vehicleId);
-
-  let raw = v.baseFare + distanceKm * v.perKmRate;
-
-  if (vehicleId === 'freight') {
-    raw += Math.round((cargoWeightKg / 100) * 90);
-    raw += helpersCount * 650;
-  }
-
-  if (vehicleId === 'intercity' && isRoundTrip) {
-    raw = raw * 1.78;
-  }
-
-  const rounded = Math.round(raw / 10) * 10;
-  return Math.max(v.minFare, rounded);
+  const {
+    vehicleId,
+    distanceKm,
+    durationMin,
+    cargoWeightKg = 0,
+    helpersCount = 0,
+    isRoundTrip = false,
+  } = params;
+  const key = getDefaultCategoryKeyForVehicleId(vehicleId);
+  const category = getFallbackRideCategory(key);
+  const est = calculateAdminFareEstimate({
+    category,
+    distanceKm,
+    durationMin: durationMin ?? calculateDurationMin(distanceKm, vehicleId),
+    cargoWeightKg,
+    helpersCount,
+    isRoundTrip,
+  });
+  return est.total;
 }
 
 export function getAcceptanceLikelihood(offeredFare: number, recommendedFare: number): {
@@ -94,7 +103,11 @@ export function getAcceptanceLikelihood(offeredFare: number, recommendedFare: nu
 }
 
 export function formatINR(amount: number): string {
-  return `Rs. ${Math.round(amount).toLocaleString('en-PK')}`;
+  const rounded = Math.round(Number(amount) || 0);
+  if (rounded < 0) {
+    return `-Rs. ${Math.abs(rounded).toLocaleString('en-PK')}`;
+  }
+  return `Rs. ${rounded.toLocaleString('en-PK')}`;
 }
 
 export function generateOtp(): string {

@@ -1,16 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User as FirebaseUser, onAuthStateChanged } from 'firebase/auth';
 import {
+  AlertTriangle,
   ArrowLeft,
-  Bike,
-  Car,
   Loader2,
-  Navigation,
 } from 'lucide-react';
 import {
   CITIES,
   INITIAL_SAVED_PLACES,
-  VEHICLE_OPTIONS,
   WORLD_PRESETS,
 } from './data/mockData';
 import {
@@ -18,6 +15,7 @@ import {
   ActiveTripStep,
   AdminSettings,
   AppSection,
+  BankTopUpConfig,
   BookingStage,
   CampaignItem,
   CityId,
@@ -31,12 +29,14 @@ import {
   DriverRegistrationData,
   DriverRequestItem,
   DriverSettlementReceipt,
+  FareBreakdownSnapshot,
   FareRuleItem,
   GovTaxLedgerEntry,
   GpsTrailPoint,
   LocationStatus,
   PaymentMethod,
   PaymentMethodItem,
+  PlatformSettings,
   RideTypeItem,
   SavedPlace,
   UserRole,
@@ -46,12 +46,20 @@ import {
   WorldRegionPreset,
 } from './types/ride';
 import {
+  ADMIN_FALLBACK_PLATFORM_SETTINGS,
+  calculateAdminFareEstimate,
+  getCategoryFareFloor,
+  getDefaultCategoryKeyForVehicleId,
+  getFallbackRideCategory,
+  resolveEffectiveRideCategories,
+  RideCategoryKey,
+  toVehicleOptions,
+} from './utils/adminFareEngine';
+import {
   calculateDurationMin,
-  calculateRecommendedFare,
   calculateRouteDistanceKm,
   formatINR,
   generateOtp,
-  getVehicleOption,
   haversineDistanceKm,
 } from './utils/fare';
 import {
@@ -59,8 +67,12 @@ import {
   findNearestCity,
   formatDevicePlaceLabel,
   getBrowserGpsPosition,
+  isInPakistanBounds,
+  resolveNearestPakistanLocation,
   reverseGeocodeDeviceCoords,
+  sanitizeLocationLabel,
 } from './utils/deviceLocation';
+import { evaluateDriverReadiness } from './utils/driverReadiness';
 import { TopBar } from './components/TopBar';
 import {
   GeoWatchErrorCode,
@@ -69,9 +81,9 @@ import {
 } from './components/WorldLeafletMap';
 import { CustomerHomeBooking } from './components/CustomerHomeBooking';
 import { DriverOfferCard } from './components/DriverOfferCard';
+import { VehicleImage } from './components/VehicleImage';
 import { ActiveRidePanel } from './components/ActiveRidePanel';
 import { DriverModePanel } from './components/DriverModePanel';
-import { DriverRadarStage } from './components/DriverCityRadarPanel';
 import { DriverBottomNav } from './components/DriverBottomNav';
 import { RidesAndWalletPanel } from './components/RidesAndWalletPanel';
 import { CustomerSignUpPanel } from './components/CustomerSignUpPanel';
@@ -91,36 +103,44 @@ import {
   NotificationPrefs,
 } from './components/CustomerAccountScreens';
 import { AdminLedgerPanel, DEFAULT_ADMIN_SETTINGS } from './components/AdminLedgerPanel';
+import { getCategoryVehicleDisplay } from './utils/vehicleImages';
 import { AppTafseelModal } from './components/AppTafseelModal';
+import { SupportChatModal } from './components/SupportChatModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { ProtectedRoute } from './components/ProtectedRoute';
-import { AuthGateMode, AuthGateScreen, RegistrationDraft } from './components/AuthGateScreen';
+import { AuthGateScreen, AuthGateStep, RegistrationDraft } from './components/AuthGateScreen';
 import { CustomerGmailGate } from './components/CustomerGmailGate';
-import { isValidGmail } from './utils/customerPolicy';
-import {
-  uploadCustomerCnicImageStub,
-  uploadCustomerLivePhotoStub,
-} from './lib/otpProvider';
+import { isValidCnic, isValidGmail, isValidPakistanMobile } from './utils/customerPolicy';
 import { auth, signOutFirebase, testConnection } from './lib/firebase';
 import {
+  type DriverTopUpRequestInput,
+  type IdentityDocType,
+  type IdentityDocumentRecord,
+  type WalletProviderDetailsMap,
+  checkIsAdminUser,
   createCloudBooking,
   fetchMyCustomerProfile,
   fetchMyDriverProfile,
-  recordCloudCommissionEntry,
+  fetchMyIdentityDocuments,
   recordCloudWalletTransaction,
+  settleDriverRideCommissionAndTax,
   submitDriverRideOffer,
+  submitWalletTopUpRequest,
   subscribeCampaigns,
+  subscribeDriverBankConfig,
+  subscribeDriverWalletBalance,
   subscribeFareRules,
   subscribeMyDriverActiveRides,
+  subscribeMyDriverProfile,
   subscribeMyPassengerRideHistory,
   subscribeMyUserRecord,
   subscribeMyWalletTransactions,
   subscribeOpenRidesForDrivers,
-  subscribePaymentMethods,
+  subscribePlatformSettings,
+  subscribePublicPaymentMethods,
   subscribeRideOffers,
   subscribeRideTypes,
-  subscribeSettings,
-  syncAdminVerificationSubmission,
+  subscribeWalletProviderDetails,
   syncCustomerProfileToCloud,
   syncDriverProfileToCloud,
   syncUserToCloud,
@@ -194,6 +214,7 @@ interface PersistedState {
   companyLedger?: CompanyLedgerEntry[];
   govTaxBalance?: number;
   govTaxLedger?: GovTaxLedgerEntry[];
+  completedFareBreakdowns?: Record<string, FareBreakdownSnapshot>;
 }
 
 const EMPTY_LOCATION: CityLocation = {
@@ -219,7 +240,7 @@ const DEFAULT_CUSTOMER_PROFILE: CustomerProfile = {
 const DEFAULT_DRIVER_PROFILE: DriverRegistrationData = {
   fullName: '',
   phone: '',
-  city: 'Lahore',
+  city: 'Arifwala',
   vehicleType: 'mini',
   vehicleModel: '',
   plateNumber: '',
@@ -251,17 +272,6 @@ function loadPersisted(): Partial<PersistedState> {
   }
 }
 
-function getVehicleIcon(id: VehicleId, className = 'h-4 w-4') {
-  switch (id) {
-    case 'moto':
-      return <Bike className={className} />;
-    case 'auto':
-      return <Navigation className={className} />;
-    default:
-      return <Car className={className} />;
-  }
-}
-
 export default function App() {
   const initialPersisted = useMemo(() => loadPersisted(), []);
 
@@ -271,19 +281,7 @@ export default function App() {
   const [customerProfileHydrated, setCustomerProfileHydrated] = useState(false);
 
   const syncedUserUidRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    testConnection();
-    const unsub = onAuthStateChanged(auth, (user) => {
-      setFirebaseUser(user);
-      setAuthReady(true);
-      if (!user) {
-        syncedUserUidRef.current = null;
-        setCustomerProfileHydrated(false);
-      }
-    });
-    return () => unsub();
-  }, []);
+  const coldAutoEvaluatedUidRef = useRef<string | null>(null);
 
   // Active user role ('customer' | 'driver') & navigation / route-protection state
   const initialRequestedSection = useMemo(() => getSectionFromLocation(), []);
@@ -292,13 +290,39 @@ export default function App() {
   );
   const [activeSection, setActiveSection] = useState<AppSection>(initialRequestedSection);
   const [previousSection, setPreviousSection] = useState<AppSection>('ride');
-  const [authMode, setAuthMode] = useState<AuthGateMode>(() => {
-    if (typeof window === 'undefined') return 'login';
-    const path = window.location.pathname.toLowerCase().replace(/\/+$/, '');
-    return path === '/register' || path === '/signup' ? 'register' : 'login';
-  });
+  const [authSelectedRole, setAuthSelectedRole] = useState<UserRole | null>(null);
+  const [authGateStep, setAuthGateStep] = useState<AuthGateStep>('role');
+  const [gateCleared, setGateCleared] = useState<boolean>(false);
+  const [isAdminSession, setIsAdminSession] = useState<boolean>(false);
+  const [initialGateRejectionReason, setInitialGateRejectionReason] = useState<string | null>(null);
   const [authRedirectNotice, setAuthRedirectNotice] = useState<string | null>(null);
   const intendedSectionRef = useRef<AppSection>(initialRequestedSection);
+  const authGateStepRef = useRef<AuthGateStep>(authGateStep);
+  const authSelectedRoleRef = useRef<UserRole | null>(authSelectedRole);
+  authGateStepRef.current = authGateStep;
+  authSelectedRoleRef.current = authSelectedRole;
+
+  useEffect(() => {
+    testConnection();
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user);
+      setAuthReady(true);
+      if (!user) {
+        syncedUserUidRef.current = null;
+        coldAutoEvaluatedUidRef.current = null;
+        setCustomerProfileHydrated(false);
+        setGateCleared(false);
+        setIsAdminSession(false);
+        setAuthSelectedRole(null);
+        setAuthGateStep('role');
+        setInitialGateRejectionReason(null);
+        setCustomerProfile(DEFAULT_CUSTOMER_PROFILE);
+        setDriverProfile(DEFAULT_DRIVER_PROFILE);
+        setIsDriverOnline(false);
+      }
+    });
+    return () => unsub();
+  }, []);
 
   // Automatic route protection & redirect synchronization
   useEffect(() => {
@@ -310,33 +334,33 @@ export default function App() {
       const params = new URLSearchParams(window.location.search);
       const requested = getSectionFromLocation();
 
-      if (!firebaseUser) {
-        const isRegisterRoute =
-          currentPath === '/register' || currentPath === '/signup' || hash === '#/register';
-        const isExplicitAuthRoute = isAuthPathname(currentPath) || hash === '#/login' || hash === '#/register' || hash === '#/auth';
+      if (!firebaseUser || !gateCleared) {
+        const isExplicitAuthRoute =
+          isAuthPathname(currentPath) ||
+          hash === '#/login' ||
+          hash === '#/register' ||
+          hash === '#/auth';
 
-        if (!isExplicitAuthRoute) {
+        if (!firebaseUser && !isExplicitAuthRoute) {
           intendedSectionRef.current = requested;
-          setAuthRedirectNotice(
-            `Please sign in or register to access ${SECTION_LABELS[requested]}.`
-          );
+          setAuthRedirectNotice(null);
           window.history.replaceState(null, '', '/login');
-          setAuthMode('login');
-        } else {
-          setAuthMode(isRegisterRoute ? 'register' : 'login');
-          if (hash === '#admin' || params.get('admin') === 'true') {
-            intendedSectionRef.current = 'admin';
-          }
+        } else if (!firebaseUser && (hash === '#admin' || params.get('admin') === 'true')) {
+          intendedSectionRef.current = 'admin';
         }
         return;
       }
 
-      // User IS authenticated
+      // User IS authenticated & cleared the role gate
       setAuthRedirectNotice(null);
       if (isAuthPathname(currentPath) || hash === '#/login' || hash === '#/register' || hash === '#/auth') {
         const target = intendedSectionRef.current || 'ride';
         setActiveSection(target);
-        setUserRole(target === 'driver' ? 'driver' : 'customer');
+        if (target === 'driver') {
+          setUserRole('driver');
+        } else if (target !== 'admin') {
+          setUserRole('customer');
+        }
         window.history.replaceState(null, '', getRoutePathForSection(target));
         return;
       }
@@ -360,29 +384,185 @@ export default function App() {
       window.removeEventListener('popstate', enforceRouteProtection);
       window.removeEventListener('hashchange', enforceRouteProtection);
     };
-  }, [authReady, firebaseUser]);
+  }, [authReady, firebaseUser, gateCleared]);
 
-  // Hydrate cloud customer/driver metadata once authenticated
+  // Hydrate cloud customer/driver metadata and resolve cold-boot gate state once signed in
   useEffect(() => {
     if (!authReady || !firebaseUser) return;
     let active = true;
+    const isColdEvaluation =
+      coldAutoEvaluatedUidRef.current !== firebaseUser.uid &&
+      authGateStepRef.current === 'role' &&
+      authSelectedRoleRef.current === null;
 
-    fetchMyCustomerProfile()
-      .then((cloudCust) => {
+    if (coldAutoEvaluatedUidRef.current !== firebaseUser.uid) {
+      coldAutoEvaluatedUidRef.current = firebaseUser.uid;
+      setCustomerProfile(DEFAULT_CUSTOMER_PROFILE);
+      setDriverProfile(DEFAULT_DRIVER_PROFILE);
+      setIsDriverOnline(false);
+    }
+
+    Promise.all([
+      checkIsAdminUser(firebaseUser.uid, firebaseUser.email, firebaseUser.emailVerified).catch(
+        () => false
+      ),
+      fetchMyCustomerProfile().catch(() => null),
+      fetchMyDriverProfile().catch(() => null),
+      fetchMyIdentityDocuments().catch(
+        (): Partial<Record<IdentityDocType, IdentityDocumentRecord>> => ({})
+      ),
+    ])
+      .then(([isAdmin, cloudCust, cloudDrv, idDocs]) => {
         if (!active) return;
-        setCustomerProfile((prev) => ({
-          ...prev,
-          fullName: cloudCust?.fullName || prev.fullName || firebaseUser.displayName || '',
-          email: cloudCust?.email || prev.email || firebaseUser.email || '',
-          phone: cloudCust?.phone || prev.phone,
-          cnicNumber: cloudCust?.cnicNumber || prev.cnicNumber,
-          status:
-            prev.status === 'verified'
-              ? 'verified'
-              : cloudCust?.status && cloudCust.status !== 'unregistered'
-              ? cloudCust.status
-              : prev.status,
-        }));
+        setIsAdminSession(isAdmin);
+
+        const nextCustomer: CustomerProfile = {
+          ...DEFAULT_CUSTOMER_PROFILE,
+          fullName: cloudCust?.fullName || firebaseUser.displayName || '',
+          email: cloudCust?.email || firebaseUser.email || '',
+          phone: cloudCust?.phone || '',
+          cnicNumber: cloudCust?.cnicNumber || '',
+          status: cloudCust?.status || 'unregistered',
+          rejectionReason: cloudCust?.rejectionReason,
+          cnicFrontDocId: cloudCust?.cnicFrontDocId,
+          cnicBackDocId: cloudCust?.cnicBackDocId,
+          livePhotoDocId: cloudCust?.livePhotoDocId,
+          hasPhoto: Boolean(cloudCust?.hasPhoto || idDocs.livePhoto?.dataUrl),
+          hasCnicFront: Boolean(cloudCust?.hasCnicFront || idDocs.cnicFront?.dataUrl),
+          hasCnicBack: Boolean(cloudCust?.hasCnicBack || idDocs.cnicBack?.dataUrl),
+        };
+        setCustomerProfile(nextCustomer);
+
+        const sanitizedDriverCity =
+          sanitizeLocationLabel(cloudDrv?.city, {
+            lat: cloudDrv?.lat,
+            lng: cloudDrv?.lng,
+          }) || DEFAULT_DRIVER_PROFILE.city;
+
+        const nextDriver: DriverRegistrationData = {
+          ...DEFAULT_DRIVER_PROFILE,
+          fullName: cloudDrv?.fullName || firebaseUser.displayName || '',
+          email: cloudDrv?.email || firebaseUser.email || '',
+          phone: cloudDrv?.phone || '',
+          city: sanitizedDriverCity,
+          vehicleType: cloudDrv?.vehicleType || DEFAULT_DRIVER_PROFILE.vehicleType,
+          vehicleModel: cloudDrv?.vehicleModel || '',
+          approvedVehicleId: cloudDrv?.approvedVehicleId,
+          vehicleMake: cloudDrv?.vehicleMake,
+          vehicleOrigin: cloudDrv?.vehicleOrigin,
+          plateNumber: cloudDrv?.plateNumber || '',
+          cnicNumber: cloudDrv?.cnicNumber || '',
+          licenseNumber: cloudDrv?.licenseNumber || '',
+          cnicFrontDocId: cloudDrv?.cnicFrontDocId,
+          cnicBackDocId: cloudDrv?.cnicBackDocId,
+          livePhotoDocId: cloudDrv?.livePhotoDocId,
+          hasPhoto: Boolean(cloudDrv?.hasPhoto || idDocs.livePhoto?.dataUrl),
+          hasCnicFront: Boolean(cloudDrv?.hasCnicFront || idDocs.cnicFront?.dataUrl),
+          hasCnicBack: Boolean(cloudDrv?.hasCnicBack || idDocs.cnicBack?.dataUrl),
+          hasLicenseFront: Boolean(cloudDrv?.hasLicenseFront || idDocs.licenseFront?.dataUrl),
+          hasLicenseBack: Boolean(cloudDrv?.hasLicenseBack || idDocs.licenseBack?.dataUrl),
+          hasVehiclePhotoFront: Boolean(
+            cloudDrv?.hasVehiclePhotoFront || idDocs.vehiclePhotoFront?.dataUrl
+          ),
+          hasVehiclePhotoSide: Boolean(
+            cloudDrv?.hasVehiclePhotoSide || idDocs.vehiclePhotoSide?.dataUrl
+          ),
+          hasVehicleDocument: Boolean(
+            cloudDrv?.hasVehicleDocument || idDocs.vehicleDocument?.dataUrl
+          ),
+          docsCount: cloudDrv?.docsCount,
+          lat: cloudDrv?.lat,
+          lng: cloudDrv?.lng,
+          documents: {
+            cnicFront: idDocs.cnicFront?.dataUrl,
+            cnicBack: idDocs.cnicBack?.dataUrl,
+            licenseFront: idDocs.licenseFront?.dataUrl,
+            licenseBack: idDocs.licenseBack?.dataUrl,
+            vehiclePhotoFront: idDocs.vehiclePhotoFront?.dataUrl,
+            vehiclePhotoSide: idDocs.vehiclePhotoSide?.dataUrl,
+            vehicleDocument: idDocs.vehicleDocument?.dataUrl,
+            liveSelfie: idDocs.livePhoto?.dataUrl,
+          },
+          registrationStatus: cloudDrv?.registrationStatus || 'draft',
+          rejectionReason: cloudDrv?.rejectionReason,
+          intercityCities: cloudDrv?.intercityCities || DEFAULT_DRIVER_PROFILE.intercityCities,
+        };
+        if (cloudDrv) {
+          setDriverProfile(nextDriver);
+          if (typeof cloudDrv.isOnline === 'boolean') {
+            setIsDriverOnline(cloudDrv.isOnline);
+          }
+        }
+
+        if (isColdEvaluation) {
+          if (isAdmin) {
+            setGateCleared(true);
+            return;
+          }
+          const hasDocs = Boolean(
+            idDocs.cnicFront?.dataUrl && idDocs.cnicBack?.dataUrl && idDocs.livePhoto?.dataUrl
+          );
+          const custComplete = Boolean(
+            cloudCust &&
+              (cloudCust.status === 'verified' ||
+                (cloudCust.status === 'pending_approval' &&
+                  Boolean(cloudCust.fullName?.trim()) &&
+                  Boolean(cloudCust.phone && isValidPakistanMobile(cloudCust.phone)) &&
+                  Boolean(cloudCust.email && isValidGmail(cloudCust.email)) &&
+                  Boolean(cloudCust.cnicNumber && isValidCnic(cloudCust.cnicNumber)) &&
+                  (hasDocs ||
+                    Boolean(
+                      cloudCust.hasPhoto && cloudCust.hasCnicFront && cloudCust.hasCnicBack
+                    ))))
+          );
+          const drvComplete = Boolean(
+            cloudDrv &&
+              (cloudDrv.registrationStatus === 'verified' ||
+                (cloudDrv.registrationStatus === 'submitted' &&
+                  Boolean(cloudDrv.fullName?.trim()) &&
+                  Boolean(cloudDrv.phone && isValidPakistanMobile(cloudDrv.phone)) &&
+                  Boolean(cloudDrv.cnicNumber && isValidCnic(cloudDrv.cnicNumber)) &&
+                  (hasDocs ||
+                    Boolean(
+                      cloudDrv.hasPhoto && cloudDrv.hasCnicFront && cloudDrv.hasCnicBack
+                    ))))
+          );
+
+          if (intendedSectionRef.current === 'driver' && drvComplete) {
+            setUserRole('driver');
+            setGateCleared(true);
+          } else if (custComplete) {
+            setUserRole('customer');
+            setGateCleared(true);
+          } else if (drvComplete) {
+            setUserRole('driver');
+            setGateCleared(true);
+          } else if (cloudDrv?.registrationStatus === 'rejected') {
+            setAuthSelectedRole('driver');
+            setAuthGateStep('register');
+            setInitialGateRejectionReason(cloudDrv.rejectionReason || null);
+          } else if (cloudCust?.status === 'rejected') {
+            setAuthSelectedRole('customer');
+            setAuthGateStep('register');
+            setInitialGateRejectionReason(cloudCust.rejectionReason || null);
+          } else if (cloudDrv && (cloudDrv.fullName || cloudDrv.phone || cloudDrv.cnicNumber)) {
+            setAuthSelectedRole('driver');
+            setAuthGateStep('register');
+          } else if (
+            cloudCust &&
+            (cloudCust.status !== 'unregistered' ||
+              Boolean(
+                cloudCust.cnicNumber ||
+                  cloudCust.phone ||
+                  cloudCust.hasPhoto ||
+                  cloudCust.hasCnicFront ||
+                  cloudCust.hasCnicBack
+              ))
+          ) {
+            setAuthSelectedRole('customer');
+            setAuthGateStep('register');
+          }
+        }
       })
       .catch(() => {
         if (!active) return;
@@ -396,28 +576,6 @@ export default function App() {
         if (!active) return;
         setCustomerProfileHydrated(true);
       });
-
-    fetchMyDriverProfile()
-      .then((cloudDrv) => {
-        if (!active || !cloudDrv) return;
-        setDriverProfile((prev) => ({
-          ...prev,
-          fullName: cloudDrv.fullName || prev.fullName || firebaseUser.displayName || '',
-          phone: cloudDrv.phone || prev.phone,
-          city: cloudDrv.city || prev.city,
-          vehicleType: cloudDrv.vehicleType || prev.vehicleType,
-          vehicleModel: cloudDrv.vehicleModel || prev.vehicleModel,
-          plateNumber: cloudDrv.plateNumber || prev.plateNumber,
-          cnicNumber: cloudDrv.cnicNumber || prev.cnicNumber,
-          licenseNumber: cloudDrv.licenseNumber || prev.licenseNumber,
-          registrationStatus:
-            prev.registrationStatus === 'verified'
-              ? 'verified'
-              : cloudDrv.registrationStatus || prev.registrationStatus,
-          intercityCities: cloudDrv.intercityCities || prev.intercityCities,
-        }));
-      })
-      .catch(() => {});
 
     return () => {
       active = false;
@@ -491,6 +649,7 @@ export default function App() {
 
   // Booking options
   const [vehicleId, setVehicleId] = useState<VehicleId>('mini');
+  const [selectedRideTypeKey, setSelectedRideTypeKey] = useState<RideCategoryKey>('economy');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [autoAccept, setAutoAccept] = useState(false);
   const [rideNote, setRideNote] = useState('');
@@ -514,11 +673,19 @@ export default function App() {
   const [currentBookingId, setCurrentBookingId] = useState<string | null>(null);
   const [driverOffers, setDriverOffers] = useState<DriverOffer[]>([]);
   const [activeRide, setActiveRide] = useState<ActiveRide | null>(null);
+  // Client-only map of completed ride breakdowns persisted in localStorage across reloads (never written to Firestore)
+  const [completedFareBreakdowns, setCompletedFareBreakdowns] = useState<
+    Record<string, FareBreakdownSnapshot>
+  >(initialPersisted.completedFareBreakdowns ?? {});
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
   const offerTimersRef = useRef<number[]>([]);
   const customerMainRef = useRef<HTMLElement | null>(null);
 
-  // Shared live Firestore collections (no demo/mock fallback arrays)
+  // Shared live Firestore collections (Admin single source of truth for fares)
+  const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(
+    ADMIN_FALLBACK_PLATFORM_SETTINGS
+  );
+  const [rideTypesLoaded, setRideTypesLoaded] = useState(false);
   const [cloudFareRules, setCloudFareRules] = useState<FareRuleItem[]>([]);
   const [cloudRideTypes, setCloudRideTypes] = useState<RideTypeItem[]>([]);
   const [cloudCampaigns, setCloudCampaigns] = useState<CampaignItem[]>([]);
@@ -546,8 +713,11 @@ export default function App() {
   const [showCityMenu, setShowCityMenu] = useState(false);
   const [cityMenuMode, setCityMenuMode] = useState<'city' | 'drop'>('city');
   const [selectedAreaLabel, setSelectedAreaLabel] = useState('');
+  const [manualDriverCity, setManualDriverCity] = useState<string | null>(null);
+  const [checklistHighlightNonce, setChecklistHighlightNonce] = useState(0);
   const [rideTier, setRideTier] = useState<CustomerRideTier>('economy');
   const [driverSubView, setDriverSubView] = useState<DriverPageView>('home');
+  const [driverTopUpNonce, setDriverTopUpNonce] = useState(0);
   const [driverHubOpen, setDriverHubOpen] = useState<DriverHubTab | null>(null);
   const [driverPaymentOpen, setDriverPaymentOpen] = useState<DriverPaymentMethod | null>(null);
   const [showDriverSettingsModal, setShowDriverSettingsModal] = useState(false);
@@ -586,6 +756,7 @@ export default function App() {
   const [accountTabOpen, setAccountTabOpen] = useState<AccountScreenTab | null>(null);
   const [showOnboarding, setShowOnboarding] = useState<'customer' | 'driver' | null>(null);
   const [showTafseelModal, setShowTafseelModal] = useState(false);
+  const [supportChatOpen, setSupportChatOpen] = useState(false);
   const [appLanguage, setAppLanguage] = useState<AppLanguage>('ur');
   const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs>({
     rideUpdates: true,
@@ -619,8 +790,18 @@ export default function App() {
   );
 
   // Driver mode state (real-time Firestore subscriptions)
-  const [isDriverOnline, setIsDriverOnline] = useState(true);
-  const [driverRadarRadiusKm, setDriverRadarRadiusKm] = useState<number>(3);
+  const [isDriverOnline, setIsDriverOnline] = useState(false);
+  const [driverWalletBalance, setDriverWalletBalance] = useState<number>(0);
+  const [driverWalletLoaded, setDriverWalletLoaded] = useState<boolean>(false);
+  const [driverBankConfig, setDriverBankConfig] = useState<BankTopUpConfig | null>(null);
+  const [driverBankConfigLoaded, setDriverBankConfigLoaded] = useState<boolean>(false);
+  const [driverBankConfigError, setDriverBankConfigError] = useState<string | null>(null);
+  const [walletProviderDetails, setWalletProviderDetails] = useState<WalletProviderDetailsMap>({
+    easypaisa: null,
+    jazzcash: null,
+  });
+  const [walletProviderDetailsLoaded, setWalletProviderDetailsLoaded] = useState<boolean>(false);
+  const settlingRideIdsRef = useRef<Set<string>>(new Set());
   const [openDriverRequests, setOpenDriverRequests] = useState<DriverRequestItem[]>([]);
   const [myDriverActiveRequests, setMyDriverActiveRequests] = useState<DriverRequestItem[]>([]);
   const [declinedRequestIds, setDeclinedRequestIds] = useState<string[]>([]);
@@ -666,9 +847,33 @@ export default function App() {
   const [driverProfile, setDriverProfile] = useState<DriverRegistrationData>(
     initialPersisted.driverProfile ?? DEFAULT_DRIVER_PROFILE
   );
-  const [adminSettings, setAdminSettings] = useState<AdminSettings>(
-    initialPersisted.adminSettings ?? DEFAULT_ADMIN_SETTINGS
+  const driverReadiness = useMemo(
+    () =>
+      evaluateDriverReadiness({
+        driverProfile,
+        walletBalance: driverWalletBalance,
+        walletLoaded: driverWalletLoaded,
+        locationStatus,
+        locationStatusMessage,
+        userLocationInfo,
+        manualDriverCity,
+      }),
+    [
+      driverProfile,
+      driverWalletBalance,
+      driverWalletLoaded,
+      locationStatus,
+      locationStatusMessage,
+      userLocationInfo,
+      manualDriverCity,
+    ]
   );
+  const userRoleRef = useRef<UserRole>(userRole);
+  const activePresetIdRef = useRef<string>(activePresetId);
+  userRoleRef.current = userRole;
+  activePresetIdRef.current = activePresetId;
+  // Legacy AdminLedgerPanel state only — NEVER used for customer/driver fares or commission
+  const [adminSettings, setAdminSettings] = useState<AdminSettings>(DEFAULT_ADMIN_SETTINGS);
   const [companyBalance, setCompanyBalance] = useState<number>(
     initialPersisted.companyBalance ?? 0
   );
@@ -700,6 +905,7 @@ export default function App() {
         companyLedger,
         govTaxBalance,
         govTaxLedger,
+        completedFareBreakdowns,
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -719,6 +925,7 @@ export default function App() {
     companyLedger,
     govTaxBalance,
     govTaxLedger,
+    completedFareBreakdowns,
   ]);
 
   const showNotice = useCallback((text: string) => {
@@ -730,9 +937,35 @@ export default function App() {
 
   // Helper to apply a detected device location (GPS or IP) onto the map & route
   const applyDetectedLocation = useCallback(
-    (info: DeviceLocationInfo, moveCamera: boolean, updateRoute: boolean) => {
-      setUserLocationInfo(info);
+    (info: DeviceLocationInfo, moveCamera: boolean, updateRoute: boolean): boolean => {
       const coords = { lat: info.lat, lng: info.lng };
+      const inPk = isInPakistanBounds(info.lat, info.lng);
+
+      // Ignore foreign IP geolocation (e.g. cloud proxy returning New York) while in Driver/Pakistan mode
+      if (
+        info.source === 'ip' &&
+        !inPk &&
+        (userRoleRef.current === 'driver' ||
+          activePresetIdRef.current === 'pakistan' ||
+          activePresetIdRef.current === 'device')
+      ) {
+        setLocationStatus('blocked');
+        setLocationStatusMessage(
+          'GPS permission needed · Enable Location or select your Punjab city'
+        );
+        return false;
+      }
+
+      const safeCityName = sanitizeLocationLabel(info.city, coords);
+      const safeInfo: DeviceLocationInfo = {
+        ...info,
+        city:
+          safeCityName ||
+          (inPk ? resolveNearestPakistanLocation(coords.lat, coords.lng).entry.name : info.city),
+        region: sanitizeLocationLabel(info.region, coords) || info.region,
+      };
+
+      setUserLocationInfo(safeInfo);
       const { cityId: nearestCityId, distanceKm: nearestDist } = findNearestCity(coords, CITIES);
       const accuracyMeters =
         info.accuracyMeters != null ? Math.round(info.accuracyMeters) : undefined;
@@ -740,8 +973,8 @@ export default function App() {
       if (info.source === 'gps') {
         setLocationStatus('gps_live');
         const cityLabel = `${CITIES[nearestCityId].name}, Pakistan`;
-        const placeText = info.city
-          ? formatDevicePlaceLabel(info)
+        const placeText = safeInfo.city
+          ? formatDevicePlaceLabel(safeInfo)
           : nearestDist < 55
           ? cityLabel
           : `${coords.lat.toFixed(4)}° N, ${coords.lng.toFixed(4)}° E`;
@@ -750,7 +983,7 @@ export default function App() {
         );
       } else {
         setLocationStatus('ip_online');
-        const placeText = formatDevicePlaceLabel(info);
+        const placeText = formatDevicePlaceLabel(safeInfo);
         setLocationStatusMessage(`Online Location · ${placeText}`);
       }
 
@@ -771,6 +1004,7 @@ export default function App() {
           setIntercityDestId(CITIES[nearestCityId].intercityDestinations[0].id);
         }
       }
+      return true;
     },
     []
   );
@@ -1014,7 +1248,7 @@ export default function App() {
   // Detect live device location: tries browser GPS first, starts continuous watcher on success,
   // or falls back to online IP lookup if GPS is unavailable/blocked.
   const locateDevice = useCallback(
-    async (isInitialAuto = false) => {
+    async (isInitialAuto = false): Promise<'gps' | 'ip_pk' | 'blocked'> => {
       const reqId = ++locateReqIdRef.current;
       const onlineNow = typeof navigator !== 'undefined' ? navigator.onLine : true;
       setIsOnline(onlineNow);
@@ -1028,7 +1262,7 @@ export default function App() {
       let gpsDenied = false;
       try {
         const pos = await getBrowserGpsPosition();
-        if (reqId !== locateReqIdRef.current) return;
+        if (reqId !== locateReqIdRef.current) return 'ip_pk';
         const speedKmh =
           pos.coords.speed != null && Number.isFinite(pos.coords.speed) && pos.coords.speed >= 0
             ? pos.coords.speed * 3.6
@@ -1072,9 +1306,9 @@ export default function App() {
               : 'Live GPS tracking active on map'
           );
         }
-        return;
+        return 'gps';
       } catch (err) {
-        if (reqId !== locateReqIdRef.current) return;
+        if (reqId !== locateReqIdRef.current) return 'ip_pk';
         const geoErr = err as { code?: number } | undefined;
         gpsDenied = geoErr?.code === 1;
       }
@@ -1088,12 +1322,12 @@ export default function App() {
         if (!isInitialAuto) {
           showNotice('Device is offline — reconnect internet or allow GPS');
         }
-        return;
+        return 'blocked';
       }
 
       // Step 3: Automatic online IP location fallback (works even if GPS is blocked in iframe!)
       const ipLoc = await fetchOnlineIpLocation();
-      if (reqId !== locateReqIdRef.current) return;
+      if (reqId !== locateReqIdRef.current) return 'ip_pk';
       setLocatingDevice(false);
 
       if (ipLoc) {
@@ -1107,11 +1341,16 @@ export default function App() {
           countryCode: ipLoc.countryCode,
           timestamp: Date.now(),
         };
-        applyDetectedLocation(ipInfo, true, true);
+        const applied = applyDetectedLocation(ipInfo, true, true);
         setLiveTracking(false);
-        const placeLabel = formatDevicePlaceLabel(ipInfo);
-        showNotice(`Online device check: ${placeLabel}`);
-        return;
+        if (applied) {
+          const placeLabel = formatDevicePlaceLabel(ipInfo);
+          showNotice(`Online device check: ${placeLabel}`);
+          return 'ip_pk';
+        } else if (!isInitialAuto) {
+          showNotice('Please allow Location permission or select your Punjab city');
+        }
+        return 'blocked';
       }
 
       // Step 4: Both GPS and online IP check failed
@@ -1129,9 +1368,18 @@ export default function App() {
             : 'Online location check failed — tap Retry or pick a city'
         );
       }
+      return 'blocked';
     },
     [applyDetectedLocation, appendTrailPoint, startDirectGpsWatch, showNotice]
   );
+
+  const handleDriverLiveLocator = useCallback(async () => {
+    const res = await locateDevice(false);
+    if (res === 'blocked') {
+      setCityMenuMode('city');
+      setShowCityMenu(true);
+    }
+  }, [locateDevice]);
 
   const handleMapLiveGpsFix = useCallback(
     (fix: LiveGpsFixPayload) => {
@@ -1312,6 +1560,17 @@ export default function App() {
     };
   }, [liveTracking, locateDevice, showNotice]);
 
+  // Live Admin categories & tariff options (settings/platform + rideTypes + fareRules)
+  const effectiveCategories = useMemo(
+    () => resolveEffectiveRideCategories(cloudRideTypes),
+    [cloudRideTypes]
+  );
+
+  const effectiveVehicleOptions = useMemo<VehicleOption[]>(
+    () => toVehicleOptions(effectiveCategories),
+    [effectiveCategories]
+  );
+
   const selectedIntercity = useMemo(() => {
     const originRef = hasValidLocation(pickup)
       ? pickup
@@ -1329,6 +1588,16 @@ export default function App() {
       const mins = calculateDurationMin(dKm, 'intercity');
       const hrs = Math.floor(mins / 60);
       const rem = mins % 60;
+      const intercityCat =
+        effectiveCategories.find((c) => c.key === 'intercity') ??
+        getFallbackRideCategory('intercity');
+      const est = calculateAdminFareEstimate({
+        category: intercityCat,
+        distanceKm: dKm,
+        durationMin: mins,
+        fareRules: cloudFareRules,
+        platformSettings,
+      });
       return {
         id: customIntercityDrop.id,
         name: customIntercityDrop.name,
@@ -1337,14 +1606,23 @@ export default function App() {
         lng: customIntercityDrop.lng,
         distanceKm: dKm,
         durationHrs: `${hrs}h ${String(rem).padStart(2, '0')}m`,
-        baseFare: calculateRecommendedFare({ vehicleId: 'intercity', distanceKm: dKm }),
+        baseFare: est.total,
       };
     }
     return (
       city.intercityDestinations.find((d) => d.id === intercityDestId) ??
       { id: '', name: '', state: 'Punjab', lat: originRef.lat, lng: originRef.lng, distanceKm: 0, durationHrs: '0h 00m', baseFare: 0 }
     );
-  }, [city, intercityDestId, customIntercityDrop, pickup, userLocation]);
+  }, [
+    city,
+    intercityDestId,
+    customIntercityDrop,
+    pickup,
+    userLocation,
+    effectiveCategories,
+    cloudFareRules,
+    platformSettings,
+  ]);
 
   const effectiveDrop = useMemo<CityLocation>(() => {
     if (activeSection === 'intercity') {
@@ -1368,14 +1646,34 @@ export default function App() {
     [routePairKey]
   );
 
-  const effectiveVehicleId: VehicleId =
-    activeSection === 'freight'
-      ? 'freight'
-      : activeSection === 'intercity'
-      ? 'intercity'
-      : vehicleId === 'freight' || vehicleId === 'intercity'
-      ? 'mini'
-      : vehicleId;
+  const effectiveCategory = useMemo(() => {
+    if (activeSection === 'intercity') {
+      return (
+        effectiveCategories.find((c) => c.key === 'intercity') ??
+        getFallbackRideCategory('intercity')
+      );
+    }
+    if (activeSection === 'freight') {
+      if (selectedRideTypeKey === 'courier') {
+        const courierCat = effectiveCategories.find((c) => c.key === 'courier');
+        if (courierCat) return courierCat;
+      }
+      return (
+        effectiveCategories.find((c) => c.key === 'freight') ??
+        getFallbackRideCategory('freight')
+      );
+    }
+    const cityCats = effectiveCategories.filter((c) => c.category === 'city');
+    return (
+      cityCats.find((c) => c.key === selectedRideTypeKey) ??
+      cityCats.find((c) => c.storageVehicleId === vehicleId) ??
+      cityCats[0] ??
+      effectiveCategories[0] ??
+      getFallbackRideCategory('economy')
+    );
+  }, [activeSection, effectiveCategories, selectedRideTypeKey, vehicleId]);
+
+  const effectiveVehicleId: VehicleId = effectiveCategory.storageVehicleId;
 
   const distanceKm = useMemo(() => {
     if (activeSection === 'intercity') {
@@ -1412,67 +1710,90 @@ export default function App() {
     return calculateDurationMin(distanceKm, effectiveVehicleId);
   }, [activeSection, selectedIntercity, liveRouteMetrics, routePairKey, distanceKm, effectiveVehicleId, pickup, effectiveDrop]);
 
-  // Dynamic vehicle options & tariffs synced from Firestore Admin (settings, fareRules, rideTypes)
-  const effectiveVehicleOptions = useMemo<VehicleOption[]>(() => {
-    return VEHICLE_OPTIONS.map((baseOpt) => {
-      const rt = cloudRideTypes.find((t) => t.id === baseOpt.id);
-      const fr = cloudFareRules.find((r) => r.vehicleId === baseOpt.id);
-      const ar = adminSettings.fareRates.find((r) => r.vehicleId === baseOpt.id);
-      return {
-        ...baseOpt,
-        name: rt?.name || fr?.name || ar?.name || baseOpt.name,
-        subtitle: rt?.subtitle || baseOpt.subtitle,
-        seats: rt?.seats || baseOpt.seats,
-        baseFare: rt?.baseFare ?? fr?.baseFare ?? ar?.baseFare ?? baseOpt.baseFare,
-        perKmRate: rt?.perKmRate ?? fr?.perKmRate ?? ar?.perKmRate ?? baseOpt.perKmRate,
-        minFare: rt?.minFare ?? fr?.minFare ?? ar?.minFare ?? baseOpt.minFare,
-      };
-    });
-  }, [cloudRideTypes, cloudFareRules, adminSettings.fareRates]);
-
-  const recommendedFare = useMemo(() => {
-    if (activeSection === 'intercity' && !customIntercityDrop) {
-      return isRoundTrip
-        ? Math.round((selectedIntercity.baseFare * 1.78) / 10) * 10
-        : selectedIntercity.baseFare;
-    }
-    const matchedOpt =
-      effectiveVehicleOptions.find((v) => v.id === effectiveVehicleId) ?? effectiveVehicleOptions[0];
-    if (matchedOpt) {
-      let raw = matchedOpt.baseFare + distanceKm * matchedOpt.perKmRate;
-      if (effectiveVehicleId === 'freight') {
-        raw += Math.round((cargoWeightKg / 100) * 90);
-        raw += helpersCount * 650;
-      }
-      if (effectiveVehicleId === 'intercity' && isRoundTrip) {
-        raw *= 1.78;
-      }
-      const rounded = Math.round(raw / 10) * 10;
-      return Math.max(matchedOpt.minFare, rounded);
-    }
-    return calculateRecommendedFare({
-      vehicleId: effectiveVehicleId,
+  const fareEstimate = useMemo(() => {
+    return calculateAdminFareEstimate({
+      category: effectiveCategory,
       distanceKm,
-      cargoWeightKg: effectiveVehicleId === 'freight' ? cargoWeightKg : 0,
-      helpersCount: effectiveVehicleId === 'freight' ? helpersCount : 0,
+      durationMin,
+      fareRules: cloudFareRules,
+      platformSettings,
+      cargoWeightKg:
+        effectiveCategory.key === 'freight' || effectiveCategory.key === 'courier'
+          ? cargoWeightKg
+          : 0,
+      helpersCount:
+        effectiveCategory.key === 'freight' || effectiveCategory.key === 'courier'
+          ? helpersCount
+          : 0,
       isRoundTrip,
     });
   }, [
-    activeSection,
-    customIntercityDrop,
-    selectedIntercity,
-    isRoundTrip,
-    effectiveVehicleOptions,
-    effectiveVehicleId,
+    effectiveCategory,
     distanceKm,
+    durationMin,
+    cloudFareRules,
+    platformSettings,
     cargoWeightKg,
     helpersCount,
+    isRoundTrip,
   ]);
 
+  const categoryEstimatedTotals = useMemo<Partial<Record<RideCategoryKey, number>>>(() => {
+    const totals: Partial<Record<RideCategoryKey, number>> = {};
+    for (const cat of effectiveCategories) {
+      const catEst = calculateAdminFareEstimate({
+        category: cat,
+        distanceKm,
+        durationMin,
+        fareRules: cloudFareRules,
+        platformSettings,
+        cargoWeightKg:
+          cat.key === 'freight' || cat.key === 'courier' ? cargoWeightKg : 0,
+        helpersCount:
+          cat.key === 'freight' || cat.key === 'courier' ? helpersCount : 0,
+        isRoundTrip,
+      });
+      totals[cat.key] = catEst.total;
+    }
+    return totals;
+  }, [
+    effectiveCategories,
+    distanceKm,
+    durationMin,
+    cloudFareRules,
+    platformSettings,
+    cargoWeightKg,
+    helpersCount,
+    isRoundTrip,
+  ]);
+
+  const recommendedFare = fareEstimate.total;
+  const currentCategoryFloor =
+    getCategoryFareFloor(effectiveCategory) ||
+    getCategoryFareFloor(getFallbackRideCategory(effectiveCategory.key)) ||
+    250;
+
   const [offeredFare, setOfferedFare] = useState<number>(recommendedFare);
+
+  // Sync offeredFare on category switch or distance change; clamp to live Admin floor on updates
+  const prevCategoryKeyRef = useRef(effectiveCategory.key);
+  const prevRecFareRef = useRef(recommendedFare);
   useEffect(() => {
-    setOfferedFare(recommendedFare);
-  }, [recommendedFare]);
+    const categoryChanged = prevCategoryKeyRef.current !== effectiveCategory.key;
+    const recChanged = prevRecFareRef.current !== recommendedFare;
+    prevCategoryKeyRef.current = effectiveCategory.key;
+    prevRecFareRef.current = recommendedFare;
+
+    if (categoryChanged || recChanged) {
+      setOfferedFare(recommendedFare);
+    } else {
+      setOfferedFare((prev) => (prev < currentCategoryFloor ? currentCategoryFloor : prev));
+    }
+  }, [effectiveCategory.key, currentCategoryFloor, recommendedFare]);
+
+  useEffect(() => {
+    setOfferedFare((prev) => (prev < currentCategoryFloor ? currentCategoryFloor : prev));
+  }, [currentCategoryFloor]);
 
   const fareStep =
     effectiveVehicleId === 'intercity'
@@ -1481,9 +1802,55 @@ export default function App() {
       ? 100
       : 30;
 
-  // Real-time Firestore onSnapshot listeners once authenticated
+  // Live Admin settings/platform listener (public `get` allowed in firestore.rules)
   useEffect(() => {
-    if (!authReady || !firebaseUser || !firebaseUser.emailVerified) return;
+    const unsub = subscribePlatformSettings(
+      (cfg) => setPlatformSettings(cfg),
+      () => {
+        // Keep verified Admin fallback silently on error; deduplicated inside listener
+      }
+    );
+    return () => unsub();
+  }, []);
+
+  // Live Admin rideTypes & fareRules listeners for any signed-in user
+  // (firestore.rules allows `list` for isSignedIn(), not emailVerified)
+  useEffect(() => {
+    if (!authReady || !firebaseUser) {
+      setCloudRideTypes([]);
+      setCloudFareRules([]);
+      setRideTypesLoaded(false);
+      return;
+    }
+
+    const unsubs = [
+      subscribeFareRules(
+        (rules) => setCloudFareRules(rules),
+        () => {}
+      ),
+      subscribeRideTypes(
+        (types) => {
+          setCloudRideTypes(types);
+          setRideTypesLoaded(true);
+        },
+        () => {
+          setRideTypesLoaded(true);
+        }
+      ),
+    ];
+
+    return () => {
+      unsubs.forEach((u) => u());
+    };
+  }, [authReady, firebaseUser]);
+
+  // Real-time Firestore onSnapshot listeners once email-verified
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !firebaseUser.emailVerified) {
+      setDriverWalletBalance(0);
+      setDriverWalletLoaded(false);
+      return;
+    }
 
     if (syncedUserUidRef.current !== firebaseUser.uid) {
       syncedUserUidRef.current = firebaseUser.uid;
@@ -1496,30 +1863,97 @@ export default function App() {
     }
 
     const unsubs = [
-      subscribeSettings((cfg) => {
-        if (cfg && cfg.fareRates.length > 0) {
-          setAdminSettings(cfg);
-        }
-      }),
       subscribeMyUserRecord(firebaseUser.uid, (u) => {
         if (u) {
           setWalletBalance(u.walletBalance);
         }
       }),
-      subscribeFareRules(setCloudFareRules),
-      subscribeRideTypes(setCloudRideTypes),
+      subscribeDriverWalletBalance(
+        firebaseUser.uid,
+        ({ balance }) => {
+          setDriverWalletBalance(balance);
+          setDriverWalletLoaded(true);
+        },
+        () => {
+          setDriverWalletLoaded(true);
+        }
+      ),
       subscribeCampaigns(setCloudCampaigns),
-      subscribePaymentMethods(setCloudPaymentMethods),
+      subscribePublicPaymentMethods(setCloudPaymentMethods),
       subscribeMyWalletTransactions(firebaseUser.uid, setTransactions),
       subscribeMyPassengerRideHistory(firebaseUser.uid, setRideHistory),
       subscribeOpenRidesForDrivers(setOpenDriverRequests),
       subscribeMyDriverActiveRides(firebaseUser.uid, setMyDriverActiveRequests),
+      subscribeMyDriverProfile(firebaseUser.uid, (cloudDrv) => {
+        if (!cloudDrv) return;
+        setDriverProfile((prev) => ({
+          ...prev,
+          ...cloudDrv,
+          city:
+            sanitizeLocationLabel(cloudDrv.city, {
+              lat: cloudDrv.lat,
+              lng: cloudDrv.lng,
+            }) ||
+            prev.city ||
+            DEFAULT_DRIVER_PROFILE.city,
+          documents: prev.documents,
+        }));
+        if (typeof cloudDrv.isOnline === 'boolean') {
+          setIsDriverOnline(cloudDrv.isOnline);
+        }
+      }),
     ];
 
     return () => {
       unsubs.forEach((u) => u());
     };
   }, [authReady, firebaseUser]);
+
+  // Subscribe to protected Meezan Bank & EasyPaisa/JazzCash wallet details ONLY for verified signed-in users.
+  // Public/unauthenticated users never read /paymentMethods.
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !firebaseUser.emailVerified) {
+      setDriverBankConfig(null);
+      setDriverBankConfigLoaded(false);
+      setDriverBankConfigError(null);
+      setWalletProviderDetails({ easypaisa: null, jazzcash: null });
+      setWalletProviderDetailsLoaded(false);
+      return;
+    }
+    setDriverBankConfigLoaded(false);
+    setDriverBankConfigError(null);
+    setWalletProviderDetailsLoaded(false);
+    const unsubBank = subscribeDriverBankConfig(
+      (cfg) => {
+        setDriverBankConfig(cfg);
+        setDriverBankConfigLoaded(true);
+        setDriverBankConfigError(null);
+      },
+      (err) => {
+        const msg = err instanceof Error ? err.message : 'Unable to load bank details.';
+        setDriverBankConfig(null);
+        setDriverBankConfigLoaded(true);
+        setDriverBankConfigError(msg);
+      }
+    );
+    const unsubProviders = subscribeWalletProviderDetails(
+      (details) => {
+        setWalletProviderDetails(details);
+        setWalletProviderDetailsLoaded(true);
+      },
+      () => {
+        setWalletProviderDetails({ easypaisa: null, jazzcash: null });
+        setWalletProviderDetailsLoaded(true);
+      }
+    );
+    return () => {
+      unsubBank();
+      unsubProviders();
+    };
+  }, [authReady, firebaseUser]);
+
+  // Note: Per final wallet rule, zero or negative wallet balance NEVER forces a driver offline.
+  // Ride acceptance is gated by walletBalance > 0 inside checkDriverCanAcceptRide.
 
   // Real-time incoming driver offers listener for active passenger booking
   useEffect(() => {
@@ -1585,86 +2019,119 @@ export default function App() {
     }
   };
 
-  const handleChangeAuthMode = useCallback((nextMode: AuthGateMode) => {
-    setAuthMode(nextMode);
-    const targetPath = nextMode === 'register' ? '/register' : '/login';
-    if (window.location.pathname !== targetPath) {
-      window.history.replaceState(null, '', targetPath);
+  const handleChangeAuthGateStep = useCallback((nextStep: AuthGateStep) => {
+    setAuthGateStep(nextStep);
+    if (nextStep === 'register') {
+      if (window.location.pathname !== '/register') {
+        window.history.replaceState(null, '', '/register');
+      }
+    } else if (nextStep === 'login') {
+      if (window.location.pathname !== '/login') {
+        window.history.replaceState(null, '', '/login');
+      }
     }
   }, []);
+
+  const openRegistrationGate = useCallback(
+    (role: UserRole, rejectionReason?: string | null) => {
+      setIsDrawerOpen(false);
+      setShowCustomerSignUp(false);
+      setAccountTabOpen(null);
+      setAuthSelectedRole(role);
+      setAuthGateStep('register');
+      setInitialGateRejectionReason(rejectionReason || null);
+      setGateCleared(false);
+    },
+    []
+  );
 
   const handleAuthenticatedFromGate = useCallback(
     async (draft?: RegistrationDraft) => {
       setAuthRedirectNotice(null);
+      setInitialGateRejectionReason(null);
+      setGateCleared(true);
       if (draft) {
+        if (draft.isAdmin) {
+          setIsAdminSession(true);
+          const targetSection: AppSection =
+            intendedSectionRef.current === 'admin'
+              ? 'admin'
+              : draft.role === 'driver'
+              ? 'driver'
+              : 'ride';
+          setUserRole(draft.role);
+          setActiveSection(targetSection);
+          window.history.replaceState(null, '', getRoutePathForSection(targetSection));
+          return;
+        }
+
+        if (draft.customerCloud) {
+          setCustomerProfile((prev) => ({
+            ...prev,
+            ...draft.customerCloud,
+            fullName: draft.customerCloud?.fullName || prev.fullName,
+            phone: draft.customerCloud?.phone || prev.phone,
+            email: draft.customerCloud?.email || prev.email || auth.currentUser?.email || '',
+          }));
+          setCustomerProfileHydrated(true);
+        }
+        if (draft.driverCloud) {
+          setDriverProfile((prev) => ({
+            ...prev,
+            ...draft.driverCloud,
+            fullName: draft.driverCloud?.fullName || prev.fullName,
+            phone: draft.driverCloud?.phone || prev.phone,
+          }));
+        }
+
         if (draft.role === 'driver') {
-          const nextDriver: DriverRegistrationData = {
-            ...driverProfile,
-            fullName: draft.fullName,
-            phone: draft.phone,
-            city: draft.city || driverProfile.city,
-            vehicleType: draft.vehicleType || driverProfile.vehicleType,
-            vehicleModel: draft.vehicleModel || driverProfile.vehicleModel,
-          };
-          setDriverProfile(nextDriver);
+          if (!draft.driverCloud) {
+            setDriverProfile((prev) => ({
+              ...prev,
+              fullName: draft.fullName || prev.fullName,
+              phone: draft.phone || prev.phone,
+              email: draft.email || prev.email,
+              city: draft.city || prev.city,
+              cnicNumber: draft.cnicNumber || prev.cnicNumber,
+              cnicFrontDocId: draft.cnicFrontDocId || prev.cnicFrontDocId,
+              cnicBackDocId: draft.cnicBackDocId || prev.cnicBackDocId,
+              livePhotoDocId: draft.livePhotoDocId || prev.livePhotoDocId,
+              vehicleType: draft.vehicleType || prev.vehicleType,
+              vehicleModel: draft.vehicleModel || prev.vehicleModel,
+              approvedVehicleId: draft.approvedVehicleId || prev.approvedVehicleId,
+              vehicleMake: draft.vehicleMake || prev.vehicleMake,
+              vehicleOrigin: draft.vehicleOrigin || prev.vehicleOrigin,
+              licenseNumber: draft.licenseNumber || prev.licenseNumber,
+              plateNumber: draft.plateNumber || prev.plateNumber,
+              registrationStatus: draft.submitted ? 'submitted' : prev.registrationStatus,
+            }));
+          }
           setUserRole('driver');
           setActiveSection('driver');
           intendedSectionRef.current = 'driver';
           window.history.replaceState(null, '', '/driver');
-          if (auth.currentUser) {
-            syncDriverProfileToCloud(nextDriver).catch(() => {});
-          }
         } else {
-          const nextCustomer: CustomerProfile = {
-            ...customerProfile,
-            fullName: draft.fullName,
-            phone: draft.phone,
-            email: draft.email || customerProfile.email || auth.currentUser?.email || '',
-            cnicNumber: draft.cnicNumber || customerProfile.cnicNumber,
-            photoDataUrl: draft.photoDataUrl || customerProfile.photoDataUrl,
-            cnicFrontDataUrl: draft.cnicFrontDataUrl || customerProfile.cnicFrontDataUrl,
-            cnicBackDataUrl: draft.cnicBackDataUrl || customerProfile.cnicBackDataUrl,
-            status:
-              draft.cnicNumber &&
-              draft.photoDataUrl &&
-              draft.cnicFrontDataUrl &&
-              draft.cnicBackDataUrl &&
-              draft.email
-                ? 'pending_approval'
-                : customerProfile.status,
-          };
-          setCustomerProfile(nextCustomer);
-          setCustomerProfileHydrated(true);
+          if (!draft.customerCloud) {
+            setCustomerProfile((prev) => ({
+              ...prev,
+              fullName: draft.fullName || prev.fullName,
+              phone: draft.phone || prev.phone,
+              email: draft.email || prev.email || auth.currentUser?.email || '',
+              cnicNumber: draft.cnicNumber || prev.cnicNumber,
+              cnicFrontDocId: draft.cnicFrontDocId || prev.cnicFrontDocId,
+              cnicBackDocId: draft.cnicBackDocId || prev.cnicBackDocId,
+              livePhotoDocId: draft.livePhotoDocId || prev.livePhotoDocId,
+              hasPhoto: Boolean(draft.livePhotoDocId || prev.hasPhoto),
+              hasCnicFront: Boolean(draft.cnicFrontDocId || prev.hasCnicFront),
+              hasCnicBack: Boolean(draft.cnicBackDocId || prev.hasCnicBack),
+              status: draft.submitted ? 'pending_approval' : prev.status,
+            }));
+            setCustomerProfileHydrated(true);
+          }
           setUserRole('customer');
           setActiveSection('ride');
           intendedSectionRef.current = 'ride';
           window.history.replaceState(null, '', '/ride');
-          if (auth.currentUser && nextCustomer.status !== 'unregistered') {
-            syncCustomerProfileToCloud(nextCustomer).catch(() => {});
-            Promise.all([
-              nextCustomer.photoDataUrl
-                ? uploadCustomerLivePhotoStub(nextCustomer.photoDataUrl)
-                : Promise.resolve({ uploaded: false, url: null, note: '' }),
-              nextCustomer.cnicFrontDataUrl
-                ? uploadCustomerCnicImageStub('front', nextCustomer.cnicFrontDataUrl)
-                : Promise.resolve({ uploaded: false, url: null, note: '' }),
-              nextCustomer.cnicBackDataUrl
-                ? uploadCustomerCnicImageStub('back', nextCustomer.cnicBackDataUrl)
-                : Promise.resolve({ uploaded: false, url: null, note: '' }),
-            ])
-              .then(([liveRes, frontRes, backRes]) => {
-                if (!nextCustomer.cnicNumber) return;
-                return syncAdminVerificationSubmission({
-                  cnicNumber: nextCustomer.cnicNumber,
-                  hasLivePhoto: Boolean(nextCustomer.photoDataUrl || liveRes.url),
-                  hasCnicFront: Boolean(nextCustomer.cnicFrontDataUrl || frontRes.url),
-                  hasCnicBack: Boolean(nextCustomer.cnicBackDataUrl || backRes.url),
-                  cnicFrontImage: frontRes.url,
-                  cnicBackImage: backRes.url,
-                });
-              })
-              .catch(() => {});
-          }
         }
         return;
       }
@@ -1678,7 +2145,7 @@ export default function App() {
       }
       window.history.replaceState(null, '', getRoutePathForSection(targetSection));
     },
-    [customerProfile, driverProfile, userRole]
+    [userRole]
   );
 
   const handleSignOut = useCallback(async () => {
@@ -1693,22 +2160,31 @@ export default function App() {
     setDriverHubOpen(null);
     setDriverPaymentOpen(null);
     setDriverSubView('home');
+    setIsDriverOnline(false);
     setUserRole('customer');
     setActiveSection('ride');
     intendedSectionRef.current = 'ride';
+    coldAutoEvaluatedUidRef.current = null;
+    setGateCleared(false);
+    setIsAdminSession(false);
+    setAuthSelectedRole(null);
+    setAuthGateStep('role');
+    setInitialGateRejectionReason(null);
+    setCustomerProfile(DEFAULT_CUSTOMER_PROFILE);
+    setDriverProfile(DEFAULT_DRIVER_PROFILE);
     await signOutFirebase().catch(() => {});
     window.history.replaceState(null, '', '/login');
-    setAuthMode('login');
-    setAuthRedirectNotice('You have been signed out. Sign in to access ride booking and your account.');
+    setAuthRedirectNotice('You have been signed out.');
     showNotice('Signed out');
   }, [showNotice, stopWatcher]);
 
   const handleSelectSection = (section: AppSection) => {
     if (!firebaseUser) {
       intendedSectionRef.current = section;
-      setAuthRedirectNotice(`Please sign in or register to access ${SECTION_LABELS[section]}.`);
+      setAuthRedirectNotice(`Please choose Driver or Passenger to access ${SECTION_LABELS[section]}.`);
       window.history.replaceState(null, '', '/login');
-      setAuthMode('login');
+      setAuthSelectedRole(section === 'driver' ? 'driver' : null);
+      setAuthGateStep(section === 'driver' ? 'choice' : 'role');
       return;
     }
 
@@ -1741,9 +2217,18 @@ export default function App() {
     window.history.pushState(null, '', getRoutePathForSection(section));
     if (section === 'ride' && (vehicleId === 'freight' || vehicleId === 'intercity')) {
       setVehicleId('mini');
+      setSelectedRideTypeKey('economy');
     }
-    if (section === 'freight') setVehicleId('freight');
-    if (section === 'intercity') setVehicleId('intercity');
+    if (section === 'freight') {
+      setVehicleId('freight');
+      if (selectedRideTypeKey !== 'courier') {
+        setSelectedRideTypeKey('freight');
+      }
+    }
+    if (section === 'intercity') {
+      setVehicleId('intercity');
+      setSelectedRideTypeKey('intercity');
+    }
   };
 
   const handleBackFromDriver = () => {
@@ -1825,6 +2310,29 @@ export default function App() {
             }),
           },
         ],
+        fareBreakdown: {
+          currency: fareEstimate.currency,
+          distanceKm: fareEstimate.distanceKm,
+          durationMin: fareEstimate.durationMin,
+          baseFare: fareEstimate.baseFare,
+          perKmRate: fareEstimate.perKmRate,
+          perMinRate: fareEstimate.perMinRate,
+          minFare: fareEstimate.minFare,
+          distanceCharge: fareEstimate.distanceCharge,
+          timeCharge: fareEstimate.timeCharge,
+          extrasCharge: fareEstimate.extrasCharge,
+          rawMeteredFare: fareEstimate.rawMeteredFare,
+          minFareApplied: fareEstimate.minFareApplied,
+          baseSubtotal: fareEstimate.baseSubtotal,
+          surgeMultiplierApplied: fareEstimate.surgeMultiplierApplied,
+          surgeFlatApplied: fareEstimate.surgeFlatApplied,
+          zoneFlatApplied: fareEstimate.zoneFlatApplied,
+          promoDiscountApplied: fareEstimate.promoDiscountApplied,
+          subtotal: fareEstimate.subtotal,
+          taxPercent: fareEstimate.taxPercent,
+          tax: fareEstimate.tax,
+          total: fareEstimate.total,
+        },
       };
 
       setActiveRide(ride);
@@ -1852,6 +2360,7 @@ export default function App() {
       effectiveDrop,
       durationMin,
       effectiveVehicleId,
+      fareEstimate,
       helpersCount,
       isRoundTrip,
       offeredFare,
@@ -1867,11 +2376,32 @@ export default function App() {
   );
 
   const handleStartBidding = async () => {
-    if (!firebaseUser) {
+    if (!firebaseUser || !gateCleared) {
       intendedSectionRef.current = activeSection;
       setAuthRedirectNotice('Please sign in or register before booking a ride.');
       window.history.replaceState(null, '', '/login');
-      setAuthMode('login');
+      setAuthSelectedRole('customer');
+      setAuthGateStep('choice');
+      return;
+    }
+    if (!isAdminSession && customerProfile.status !== 'verified') {
+      if (customerProfile.status === 'pending_approval') {
+        showNotice(
+          'Your Passenger account is pending Admin approval. You can browse the app, and ride booking unlocks once approved.'
+        );
+        return;
+      }
+      if (customerProfile.status === 'rejected') {
+        showNotice(
+          customerProfile.rejectionReason
+            ? `Registration rejected: ${customerProfile.rejectionReason}`
+            : 'Your Passenger registration needs updates before booking a ride.'
+        );
+        openRegistrationGate('customer', customerProfile.rejectionReason || null);
+        return;
+      }
+      showNotice('Please complete Passenger registration (CNIC & live photo) before booking a ride.');
+      openRegistrationGate('customer');
       return;
     }
     let resolvedPickup = pickup;
@@ -1907,6 +2437,15 @@ export default function App() {
       return;
     }
 
+    const minFloor =
+      getCategoryFareFloor(effectiveCategory) ||
+      getCategoryFareFloor(getFallbackRideCategory(effectiveCategory.key)) ||
+      250;
+    const validatedOfferedFare = Math.max(minFloor, Math.round(Number(offeredFare) || 0));
+    if (offeredFare < minFloor) {
+      setOfferedFare(minFloor);
+    }
+
     clearOfferTimers();
     setDriverOffers([]);
     setBookingStage('bidding');
@@ -1924,8 +2463,8 @@ export default function App() {
         cityId,
         vehicleId: effectiveVehicleId,
         distanceKm,
-        offeredFare,
-        agreedFare: offeredFare,
+        offeredFare: validatedOfferedFare,
+        agreedFare: validatedOfferedFare,
         paymentMethod,
         status: 'bidding',
         note:
@@ -1934,14 +2473,18 @@ export default function App() {
             : rideNote.trim() || undefined,
       });
       setCurrentBookingId(bookingId);
-      showNotice(`Live request sent (${formatINR(offeredFare)}) — visible to drivers & Admin`);
+      showNotice(`Live request sent (${formatINR(validatedOfferedFare)}) — visible to drivers & Admin`);
     } catch {
       showNotice('Could not reach live Firestore — please retry');
     }
   };
 
   const handleBoostOffer = (delta: number) => {
-    const nextFare = Math.max(50, offeredFare + delta);
+    const minFloor =
+      getCategoryFareFloor(effectiveCategory) ||
+      getCategoryFareFloor(getFallbackRideCategory(effectiveCategory.key)) ||
+      250;
+    const nextFare = Math.max(minFloor, offeredFare + delta);
     setOfferedFare(nextFare);
     if (currentBookingId) {
       updateCloudBooking(currentBookingId, { offeredFare: nextFare }).catch(() => {});
@@ -1950,18 +2493,23 @@ export default function App() {
   };
 
   const handleCounterDriverOffer = (offerId: string, counterFare: number) => {
+    const minFloor =
+      getCategoryFareFloor(effectiveCategory) ||
+      getCategoryFareFloor(getFallbackRideCategory(effectiveCategory.key)) ||
+      250;
+    const safeCounterFare = Math.max(minFloor, counterFare);
     setDriverOffers((prev) =>
       prev.map((o) =>
-        o.id === offerId ? { ...o, status: 'countered', userCounterFare: counterFare } : o
+        o.id === offerId ? { ...o, status: 'countered', userCounterFare: safeCounterFare } : o
       )
     );
     if (currentBookingId) {
       updateRideOfferStatus(currentBookingId, offerId, {
         status: 'countered',
-        userCounterFare: counterFare,
+        userCounterFare: safeCounterFare,
       }).catch(() => {});
     }
-    showNotice(`Counter-offer of ${formatINR(counterFare)} sent to driver.`);
+    showNotice(`Counter-offer of ${formatINR(safeCounterFare)} sent to driver.`);
   };
 
   const handleDeclineOffer = (offerId: string) => {
@@ -2055,6 +2603,14 @@ export default function App() {
       syncUserToCloud({ role: 'passenger', walletBalance: nextWallet }).catch(() => {});
     }
 
+    if (activeRide.fareBreakdown) {
+      const snapshot = activeRide.fareBreakdown;
+      setCompletedFareBreakdowns((prev) => ({
+        ...prev,
+        [rideId]: snapshot,
+      }));
+    }
+
     setCurrentBookingId(null);
     setActiveRide(null);
     setBookingStage('draft');
@@ -2062,75 +2618,52 @@ export default function App() {
     showNotice('Trip saved to live Firestore history');
   };
 
-  const deductCommissionToCompany = (
-    title: string,
-    grossFare: number,
-    source: CompanyLedgerEntry['source']
-  ): { ok: boolean; fee: number } => {
-    const autoOn = adminSettings.autoDeductCommission !== false;
-    const pct = Math.max(0, Math.min(50, adminSettings.commissionPct));
-    if (!autoOn || pct <= 0) return { ok: true, fee: 0 };
-
-    const fee = Math.round((grossFare * pct) / 100);
-    if (fee <= 0) return { ok: true, fee: 0 };
-
-    if (walletBalance < fee) {
+  const checkDriverCanAcceptRide = (): boolean => {
+    if (!driverReadiness.canGoOnline) {
+      setDriverSubView('home');
+      setChecklistHighlightNonce((n) => n + 1);
+      if (driverProfile.registrationStatus === 'submitted') {
+        showNotice('Driver verification pending review — accepting rides unlocks after Admin approval.');
+      } else if (driverProfile.registrationStatus === 'rejected') {
+        showNotice('Driver registration rejected — update & resubmit your KYC documents first.');
+      } else if (driverProfile.registrationStatus !== 'verified') {
+        showNotice('Complete driver registration (CNIC & live photo) before accepting rides.');
+      } else {
+        showNotice('Complete your Driver Readiness checklist (Vehicle & Location) before accepting rides.');
+      }
+      return false;
+    }
+    if (!driverWalletLoaded) {
+      showNotice('Loading live wallet balance — please wait a moment.');
+      return false;
+    }
+    if (driverWalletBalance <= 0) {
       showNotice(
-        `Low wallet balance! Need ${formatINR(fee)} for ${pct}% commission — top up Driver Wallet first.`
+        driverWalletBalance < 0
+          ? `Pending commission due (${formatINR(Math.abs(driverWalletBalance))}) — top up your wallet to accept rides.`
+          : 'Top up your wallet to accept rides.'
       );
-      return { ok: false, fee };
+      setDriverSubView('wallet');
+      return false;
     }
-
-    const nowTs = Date.now();
-    const nextWallet = Math.max(0, walletBalance - fee);
-    setWalletBalance(nextWallet);
-    setCompanyBalance((c) => c + fee);
-    setCompanyLedger((prev) => [
-      {
-        id: `cl_${nowTs}`,
-        title,
-        driverName: driverProfile.fullName || 'Driver',
-        grossFare,
-        commissionPct: pct,
-        commissionAmount: fee,
-        source,
-        date: 'Today',
-        timestamp: nowTs,
-      },
-      ...prev,
-    ]);
-    if (auth.currentUser) {
-      recordCloudWalletTransaction({
-        title: `Company Commission (${pct}%) · ${title}`,
-        amount: -fee,
-        type: 'commission',
-      }).catch(() => {});
-      syncUserToCloud({ role: 'driver', walletBalance: nextWallet }).catch(() => {});
-      recordCloudCommissionEntry({
-        driverName: driverProfile.fullName || 'Driver',
-        title,
-        grossFare,
-        commissionPct: pct,
-        commissionAmount: fee,
-        source,
-      }).catch(() => {});
-    }
-    return { ok: true, fee };
+    return true;
   };
 
-  const handleAcceptIntercityLead = (title: string, fare: number): boolean => {
-    const res = deductCommissionToCompany(title, fare, 'intercity');
-    return res.ok;
+  const handleAcceptIntercityLead = (_title: string, _fare: number): boolean => {
+    return checkDriverCanAcceptRide();
   };
 
   const handleDriverClaimFare = async (reqId: string, fare: number) => {
-    if (!firebaseUser) {
+    if (!firebaseUser || !gateCleared) {
       intendedSectionRef.current = 'driver';
       setAuthRedirectNotice('Please sign in or register to accept ride requests.');
       window.history.replaceState(null, '', '/login');
-      setAuthMode('login');
+      setAuthSelectedRole('driver');
+      setAuthGateStep('choice');
       return;
     }
+    if (!checkDriverCanAcceptRide()) return;
+
     const req = driverRequests.find((r) => r.id === reqId);
     if (
       req &&
@@ -2138,12 +2671,9 @@ export default function App() {
       req.vehicleId !== 'intercity' &&
       req.pickupAwayKm > 3
     ) {
-      showNotice(`Ye City Ride ${req.pickupAwayKm} km door hai — radar ki had 3 km hai.`);
+      showNotice(`Ye City Ride ${req.pickupAwayKm} km door hai — 3 km range se bahar hai.`);
       return;
     }
-    const title = req ? `${req.pickupName} → ${req.dropName}` : 'City Ride';
-    const result = deductCommissionToCompany(title, fare, 'city_ride');
-    if (!result.ok) return;
 
     const driverDisplayName = driverProfile.fullName || firebaseUser.displayName || 'Driver';
     setLocalDriverOverrides((prev) => ({
@@ -2152,7 +2682,6 @@ export default function App() {
         status: 'accepted',
         tripPhase: 'to_pickup',
         myBidFare: fare,
-        commissionDeducted: result.fee,
       },
     }));
 
@@ -2174,11 +2703,7 @@ export default function App() {
         tripPhase: 'to_pickup',
       });
       setDriverSubView('home');
-      showNotice(
-        result.fee > 0
-          ? `Ride accepted (${formatINR(fare)}) · ${formatINR(result.fee)} (${adminSettings.commissionPct}%) auto-cut`
-          : `Ride accepted for ${formatINR(fare)}`
-      );
+      showNotice(`Ride accepted for ${formatINR(fare)}`);
     } catch {
       showNotice('Could not accept ride on Firestore — please retry');
     }
@@ -2207,163 +2732,142 @@ export default function App() {
     setDeclinedRequestIds((prev) => (prev.includes(reqId) ? prev : [...prev, reqId]));
   };
 
-  const handleCompleteDriverTrip = (reqId: string) => {
+  const handleCompleteDriverTrip = async (reqId: string) => {
+    // NEVER block completing a ride already in progress due to low wallet balance.
+    if (settlingRideIdsRef.current.has(reqId)) return;
     const trip = driverRequests.find((r) => r.id === reqId);
     if (!trip) return;
 
-    const nowTs = Date.now();
-    const grossFare = trip.myBidFare ?? trip.offeredFare;
-    const autoOn = adminSettings.autoDeductCommission !== false;
-    const commissionPct = Math.max(0, Math.min(50, adminSettings.commissionPct));
-    const praPct = Math.max(0, Math.min(30, adminSettings.praTaxPct));
-    const whtPct = Math.max(0, Math.min(20, adminSettings.whtTaxPct));
-    const fedPct = Math.max(0, Math.min(20, adminSettings.fedTaxPct));
+    settlingRideIdsRef.current.add(reqId);
+    try {
+      const nowTs = Date.now();
+      const grossFare = trip.myBidFare ?? trip.offeredFare;
+      const autoOn = adminSettings.autoDeductCommission !== false;
+      const commissionPct = Math.max(0, Math.min(50, platformSettings.commissionPercent));
+      const praPct = Math.max(0, Math.min(50, platformSettings.taxPercent));
+      const whtPct = 0;
+      const fedPct = 0;
+      const routeTitle = `${trip.pickupName} → ${trip.dropName}`;
+      const ledgerSource: CompanyLedgerEntry['source'] =
+        trip.vehicleId === 'intercity' ? 'intercity' : 'city_ride';
 
-    // 1. Company Commission Khata
-    const alreadyDeductedFee = trip.commissionDeducted ?? 0;
-    const companyCommission =
-      alreadyDeductedFee > 0
-        ? alreadyDeductedFee
-        : autoOn && commissionPct > 0
-        ? Math.round((grossFare * commissionPct) / 100)
-        : 0;
-    const extraCompanyCut = Math.max(0, companyCommission - alreadyDeductedFee);
+      // Idempotent Firestore transaction keyed by rideId + driver uid
+      const settlement = await settleDriverRideCommissionAndTax({
+        rideId: trip.id,
+        fare: grossFare,
+        commissionPct,
+        taxPct: praPct,
+        autoCommission: autoOn,
+        routeTitle,
+        driverName: driverProfile.fullName || 'Driver',
+        source: ledgerSource,
+      });
 
-    // 2. Government Tax Khata
-    const praTaxAmount = Math.round((grossFare * praPct) / 100);
-    const whtTaxAmount = Math.round((grossFare * whtPct) / 100);
-    const fedTaxAmount = Math.round((grossFare * fedPct) / 100);
-    const totalGovtTax = praTaxAmount + whtTaxAmount + fedTaxAmount;
+      updateCloudBooking(reqId, { status: 'completed', tripPhase: 'done' }).catch(() => {});
 
-    // 3. Driver Net Earning after both auto-cuts
-    const driverNetEarning = Math.max(0, grossFare - companyCommission - totalGovtTax);
-
-    const nextCompanyTotal = companyBalance + extraCompanyCut;
-    const nextGovTaxTotal = govTaxBalance + totalGovtTax;
-    const routeTitle = `${trip.pickupName} → ${trip.dropName}`;
-
-    if (extraCompanyCut > 0) {
-      setCompanyBalance(nextCompanyTotal);
-      setCompanyLedger((prev) => [
-        {
-          id: `cl_comp_${nowTs}`,
-          title: routeTitle,
-          driverName: driverProfile.fullName || 'Driver',
-          grossFare,
-          commissionPct,
-          commissionAmount: extraCompanyCut,
-          source: 'city_ride',
-          date: 'Today',
-          timestamp: nowTs,
-        },
-        ...prev,
-      ]);
-      if (auth.currentUser) {
-        recordCloudCommissionEntry({
-          driverName: driverProfile.fullName || 'Driver',
-          title: routeTitle,
-          grossFare,
-          commissionPct,
-          commissionAmount: extraCompanyCut,
-          source: 'city_ride',
-        }).catch(() => {});
+      if (settlement.alreadySettled) {
+        showNotice('Ride already settled — no duplicate deduction made.');
+        return;
       }
-    }
 
-    if (totalGovtTax > 0) {
-      setGovTaxBalance(nextGovTaxTotal);
-      setGovTaxLedger((prev) => [
-        {
-          id: `gt_${nowTs}`,
-          title: routeTitle,
-          driverName: driverProfile.fullName || 'Driver',
-          grossFare,
-          praTaxPct: praPct,
-          praTaxAmount,
-          whtTaxPct: whtPct,
-          whtTaxAmount,
-          fedTaxPct: fedPct,
-          fedTaxAmount,
-          totalTaxAmount: totalGovtTax,
-          source: 'city_ride',
-          date: 'Today',
-          timestamp: nowTs,
-        },
-        ...prev,
-      ]);
-    }
+      const companyCommission = settlement.commissionAmount;
+      const praTaxAmount = settlement.taxAmount;
+      const totalGovtTax = settlement.taxAmount;
+      const driverNetEarning = Math.max(0, grossFare - companyCommission - totalGovtTax);
 
-    const nextWallet = Math.max(0, walletBalance + driverNetEarning);
-    const nextTrips = driverTrips + 1;
-    setDriverEarnings((e) => e + driverNetEarning);
-    setDriverTrips(nextTrips);
-    setWalletBalance(nextWallet);
+      const nextCompanyTotal = companyBalance + companyCommission;
+      const nextGovTaxTotal = govTaxBalance + totalGovtTax;
 
-    updateCloudBooking(reqId, { status: 'completed', tripPhase: 'done' }).catch(() => {});
+      if (companyCommission > 0) {
+        setCompanyBalance(nextCompanyTotal);
+        setCompanyLedger((prev) => [
+          {
+            id: settlement.commTxId,
+            title: routeTitle,
+            driverName: driverProfile.fullName || 'Driver',
+            grossFare,
+            commissionPct,
+            commissionAmount: companyCommission,
+            source: ledgerSource,
+            date: 'Today',
+            timestamp: nowTs,
+          },
+          ...prev,
+        ]);
+      }
 
-    if (auth.currentUser) {
-      recordCloudWalletTransaction({
-        title: `Driver Net Earning · ${routeTitle}`,
-        amount: driverNetEarning,
-        type: 'driver_earning',
-      }).catch(() => {});
       if (totalGovtTax > 0) {
-        recordCloudWalletTransaction({
-          title: `Govt Tax Khata (PRA/WHT) · ${routeTitle}`,
-          amount: -totalGovtTax,
-          type: 'ride',
-        }).catch(() => {});
+        setGovTaxBalance(nextGovTaxTotal);
+        setGovTaxLedger((prev) => [
+          {
+            id: settlement.taxTxId,
+            title: routeTitle,
+            driverName: driverProfile.fullName || 'Driver',
+            grossFare,
+            praTaxPct: praPct,
+            praTaxAmount,
+            whtTaxPct: whtPct,
+            whtTaxAmount: 0,
+            fedTaxPct: fedPct,
+            fedTaxAmount: 0,
+            totalTaxAmount: totalGovtTax,
+            source: ledgerSource,
+            date: 'Today',
+            timestamp: nowTs,
+          },
+          ...prev,
+        ]);
       }
-      syncUserToCloud({
-        role: 'driver',
-        walletBalance: nextWallet,
-        tripsCount: nextTrips,
-      }).catch(() => {});
-      syncDriverProfileToCloud(driverProfile, {
-        isOnline: isDriverOnline,
-        walletBalance: nextWallet,
-        lat: userLocation?.lat,
-        lng: userLocation?.lng,
-        tripsCount: nextTrips,
-      }).catch(() => {});
-    }
 
-    setLocalDriverOverrides((prev) => ({
-      ...prev,
-      [trip.id]: {
-        ...prev[trip.id],
+      setDriverWalletBalance(settlement.balanceAfter);
+      setDriverEarnings((e) => e + driverNetEarning);
+      setDriverTrips((t) => t + 1);
+
+      setLocalDriverOverrides((prev) => ({
+        ...prev,
+        [trip.id]: {
+          ...prev[trip.id],
+          completedAt: nowTs,
+          commissionDeducted: companyCommission,
+          taxDeducted: totalGovtTax,
+          netDriverEarning: driverNetEarning,
+        } as Partial<DriverRequestItem>,
+      }));
+      setSettlementReceipt({
+        rideId: trip.id,
+        riderName: trip.riderName,
+        pickupName: trip.pickupName,
+        dropName: trip.dropName,
+        distanceKm: trip.distanceKm,
+        paymentMethod: trip.paymentMethod,
+        grossFare,
+        companyCommissionPct: commissionPct,
+        companyCommission,
+        praTaxPct: praPct,
+        praTaxAmount,
+        whtTaxPct: whtPct,
+        whtTaxAmount: 0,
+        fedTaxPct: fedPct,
+        fedTaxAmount: 0,
+        totalGovtTax,
+        driverNetEarning,
+        companyKhataTotal: nextCompanyTotal,
+        govTaxKhataTotal: nextGovTaxTotal,
         completedAt: nowTs,
-        commissionDeducted: companyCommission,
-        taxDeducted: totalGovtTax,
-        netDriverEarning: driverNetEarning,
-      } as Partial<DriverRequestItem>,
-    }));
-    setSettlementReceipt({
-      rideId: trip.id,
-      riderName: trip.riderName,
-      pickupName: trip.pickupName,
-      dropName: trip.dropName,
-      distanceKm: trip.distanceKm,
-      paymentMethod: trip.paymentMethod,
-      grossFare,
-      companyCommissionPct: commissionPct,
-      companyCommission,
-      praTaxPct: praPct,
-      praTaxAmount,
-      whtTaxPct: whtPct,
-      whtTaxAmount,
-      fedTaxPct: fedPct,
-      fedTaxAmount,
-      totalGovtTax,
-      driverNetEarning,
-      companyKhataTotal: nextCompanyTotal,
-      govTaxKhataTotal: nextGovTaxTotal,
-      completedAt: nowTs,
-    });
+      });
 
-    showNotice(
-      `Ride complete! Company ${formatINR(companyCommission)} & Govt Tax ${formatINR(totalGovtTax)} alag khate mein cut gaye.`
-    );
+      const shortfallMsg =
+        settlement.balanceAfter < 0
+          ? ` Pending commission due: ${formatINR(Math.abs(settlement.balanceAfter))} (settles first on top-up).`
+          : ` Balance: ${formatINR(settlement.balanceAfter)}.`;
+      showNotice(
+        `Ride complete! Deducted commission ${formatINR(companyCommission)} & tax ${formatINR(totalGovtTax)}.${shortfallMsg}`
+      );
+    } catch {
+      showNotice('Could not settle ride deductions on Firestore — please check connection and retry.');
+    } finally {
+      settlingRideIdsRef.current.delete(reqId);
+    }
   };
 
   const handleRefreshDriverRequests = () => {
@@ -2372,19 +2876,42 @@ export default function App() {
   };
 
   const handleToggleDriverOnline = useCallback(() => {
-    setIsDriverOnline((prev) => {
-      const next = !prev;
-      if (auth.currentUser) {
-        syncDriverProfileToCloud(driverProfile, {
-          isOnline: next,
-          walletBalance,
-          lat: userLocation?.lat,
-          lng: userLocation?.lng,
-        }).catch(() => {});
+    const next = !isDriverOnline;
+    if (next) {
+      if (!driverReadiness.canGoOnline) {
+        showNotice(
+          'Online is blocked until documents clear. Please complete documents via menu > Online Register.'
+        );
+        return;
       }
-      return next;
-    });
-  }, [driverProfile, walletBalance, userLocation]);
+    }
+    setIsDriverOnline(next);
+    if (auth.currentUser) {
+      const nextCity =
+        sanitizeLocationLabel(
+          driverReadiness.resolvedCityLabel.replace(/,\s*Punjab$/i, ''),
+          userLocation ?? driverProfile
+        ) ||
+        driverProfile.city ||
+        'Arifwala';
+      // Omit walletBalance so toggling online never overwrites live Firestore balance
+      syncDriverProfileToCloud(
+        { ...driverProfile, city: nextCity },
+        {
+          isOnline: next,
+          lat: userLocation?.lat ?? driverProfile.lat,
+          lng: userLocation?.lng ?? driverProfile.lng,
+        }
+      ).catch(() => {});
+    }
+  }, [
+    isDriverOnline,
+    driverReadiness.canGoOnline,
+    driverReadiness.resolvedCityLabel,
+    driverProfile,
+    userLocation,
+    showNotice,
+  ]);
 
   const handleRebookRide = (ride: CompletedRide) => {
     const targetCity = CITIES[ride.cityId] ?? city;
@@ -2415,7 +2942,9 @@ export default function App() {
       if (foundDrop) setDrop(foundDrop);
     }
 
-    setVehicleId(ride.vehicleId === 'intercity' ? 'mini' : ride.vehicleId);
+    const nextVid = ride.vehicleId === 'intercity' ? 'mini' : ride.vehicleId;
+    setVehicleId(nextVid);
+    setSelectedRideTypeKey(getDefaultCategoryKeyForVehicleId(nextVid));
     setActiveSection(ride.vehicleId === 'freight' ? 'freight' : 'ride');
     setBookingStage('draft');
     showNotice(`Route loaded: ${ride.pickupName} → ${ride.dropName}`);
@@ -2467,38 +2996,25 @@ export default function App() {
     setSavedPlaces((prev) => prev.filter((p) => p.id !== id));
   };
 
-  const handleTopUpWallet = (amount: number) => {
-    const nextBal = walletBalance + amount;
-    setWalletBalance(nextBal);
-    if (auth.currentUser) {
-      recordCloudWalletTransaction({
-        title: 'Wallet Top-up',
-        amount,
-        type: 'topup',
-      }).catch(() => {});
-      syncUserToCloud({
-        role: userRole === 'driver' ? 'driver' : 'passenger',
-        walletBalance: nextBal,
-      }).catch(() => {});
-    }
-    showNotice(`Added ${formatINR(amount)} to Pakistan Ride Wallet`);
+  const handleSubmitWalletTopUpRequest = async (input: DriverTopUpRequestInput) => {
+    await submitWalletTopUpRequest(input);
+    showNotice('Request recorded — pending verification, balance unchanged.');
   };
 
-  const handleWithdrawWallet = (amount: number, methodLabel: string) => {
-    const nextBal = Math.max(0, walletBalance - amount);
-    setWalletBalance(nextBal);
+  const handleWithdrawDriverWallet = (amount: number, methodLabel: string) => {
+    if (amount > driverWalletBalance) {
+      showNotice('Insufficient wallet balance for this payout request.');
+      return;
+    }
     if (auth.currentUser) {
       recordCloudWalletTransaction({
-        title: `Payout Request · ${methodLabel}`,
+        title: `Payout Request · ${methodLabel} (Pending verification)`,
         amount: -amount,
         type: 'payout',
-      }).catch(() => {});
-      syncUserToCloud({
-        role: userRole === 'driver' ? 'driver' : 'passenger',
-        walletBalance: nextBal,
+        status: 'pending_verification',
       }).catch(() => {});
     }
-    showNotice(`Payout request of ${formatINR(amount)} logged for ${methodLabel}`);
+    showNotice(`Payout request of ${formatINR(amount)} recorded for ${methodLabel} — pending verification.`);
   };
 
   const handlePrimaryHeaderAction = () => {
@@ -2567,22 +3083,27 @@ export default function App() {
       )}
       <ProtectedRoute
         authReady={authReady}
-        isAuthenticated={Boolean(firebaseUser)}
-      fallback={
-        <AuthGateScreen
-          mode={authMode}
-          onChangeMode={handleChangeAuthMode}
-          selectedRole={userRole}
-          onSelectRole={(role) => {
-            setUserRole(role);
-            intendedSectionRef.current = role === 'driver' ? 'driver' : 'ride';
-          }}
-          redirectNotice={authRedirectNotice}
-          onAuthenticated={handleAuthenticatedFromGate}
-          onNotify={showNotice}
-        />
-      }
-    >
+        isAuthenticated={Boolean(firebaseUser) && gateCleared}
+        fallback={
+          <AuthGateScreen
+            step={authGateStep}
+            onChangeStep={handleChangeAuthGateStep}
+            selectedRole={authSelectedRole}
+            onSelectRole={(role) => {
+              setAuthSelectedRole(role);
+              if (role) {
+                setUserRole(role);
+                intendedSectionRef.current = role === 'driver' ? 'driver' : 'ride';
+              }
+            }}
+            firebaseUser={firebaseUser}
+            redirectNotice={authRedirectNotice}
+            initialRejectionReason={initialGateRejectionReason}
+            onAuthenticated={handleAuthenticatedFromGate}
+            onNotify={showNotice}
+          />
+        }
+      >
       <div className="flex min-h-screen flex-col bg-[#F4F6F8] text-slate-900 transition-colors dark:bg-black dark:text-neutral-100 lg:h-screen lg:overflow-hidden">
         {activeSection === 'admin' ? (
           <div className="flex-1 overflow-y-auto">
@@ -2616,21 +3137,13 @@ export default function App() {
           </div>
         ) : (
           <>
-            {((userRole === 'driver' && driverSubView !== 'home') || (userRole !== 'driver' && activeSection !== 'ride' && activeSection !== 'intercity' && activeSection !== 'freight' && activeSection !== 'driver')) && (<div className="sticky top-0 z-[90] bg-white/95 px-3 py-2 shadow-sm backdrop-blur"><button type="button" onClick={() => { if (userRole === 'driver') { setDriverSubView('home'); setDriverHubOpen(null); setDriverPaymentOpen(null); } else { setAccountTabOpen(null); handleSelectSection('ride'); } }} className="inline-flex min-h-[52px] items-center gap-2 rounded-full bg-emerald-600 px-6 py-3 text-lg font-black text-white shadow-lg active:scale-95">← Wapas / Back</button></div>)} <TopBar
+            {(userRole !== 'driver' && activeSection !== 'ride' && activeSection !== 'intercity' && activeSection !== 'freight' && activeSection !== 'driver') && (<div className="sticky top-0 z-[90] bg-white/95 px-3 py-2 shadow-sm backdrop-blur"><button type="button" onClick={() => { setAccountTabOpen(null); handleSelectSection('ride'); }} className="inline-flex min-h-[52px] items-center gap-2 rounded-full bg-emerald-600 px-6 py-3 text-lg font-black text-white shadow-lg active:scale-95">← Wapas / Back</button></div>)} <TopBar
               userRole={userRole}
               activeSection={activeSection}
               onSelectSection={handleSelectSection}
               onOpenDrawer={() => setIsDrawerOpen(true)}
               onPrimaryAction={handlePrimaryHeaderAction}
               onOpenTafseel={() => setShowTafseelModal(true)}
-              onOpenDriverSettings={() => {
-                setShowDriverSettingsModal(true);
-              }}
-              driverDocsIncomplete={
-                !driverProfile.documents.cnicFront ||
-                !driverProfile.documents.licenseFront ||
-                !driverProfile.documents.liveSelfie
-              }
               hasActiveRide={userRole === 'customer' && Boolean(activeRide)}
               isDriverOnline={isDriverOnline}
             />
@@ -2655,6 +3168,7 @@ export default function App() {
                   setDriverHubOpen(null);
                   setDriverPaymentOpen(method);
                 }}
+                onOpenLiveLocator={handleDriverLiveLocator}
                 onOpenFreight={() => {
                   setDriverHubOpen(null);
                   setDriverPaymentOpen(null);
@@ -2668,35 +3182,15 @@ export default function App() {
                   handleBackFromDriver();
                 }}
                 onOpenTafseel={() => setShowTafseelModal(true)}
-                isOnline={isDriverOnline}
-                onToggleOnline={handleToggleDriverOnline}
                 driverProfile={driverProfile}
-                paymentAccounts={{
-                  ...DEFAULT_DRIVER_PAYMENT_ACCOUNTS,
-                  ...(driverProfile.paymentAccounts ?? {}),
-                }}
-                selectedCitiesCount={
-                  driverProfile.intercityCities?.length
-                    ? Math.min(5, driverProfile.intercityCities.length)
-                    : 5
-                }
-                walletBalance={walletBalance}
-                onRefreshRequests={handleRefreshDriverRequests}
-                liveTracking={liveTracking}
-                onStartLiveGps={handleStartLiveGps}
-                onStopLiveGps={handleStopLiveGps}
                 themeMode={driverThemeMode}
                 resolvedDark={isDriverDarkActive}
                 onChangeThemeMode={setDriverThemeMode}
-                currentCityLabel={selectedAreaLabel || driverProfile.city || city.name}
-                onOpenCityMenu={() => {
-                  setCityMenuMode('city');
-                  setShowCityMenu(true);
-                }}
                 onOpenDriverSettings={() => setShowDriverSettingsModal(true)}
                 authEmail={firebaseUser?.email}
                 onSignOut={handleSignOut}
                 onNotify={showNotice}
+                onOpenSupport={() => setSupportChatOpen(true)}
               />
             ) : (
               <CustomerSideDrawer
@@ -2713,10 +3207,7 @@ export default function App() {
                   handleSelectSection('history');
                 }}
                 onOpenCustomerSignUp={() => {
-                  if (activeSection === 'history') {
-                    handleSelectSection('ride');
-                  }
-                  setShowCustomerSignUp(true);
+                  openRegistrationGate('customer', customerProfile.rejectionReason || null);
                 }}
                 onSwitchToDriverMode={() => {
                   setShowCustomerSignUp(false);
@@ -2733,6 +3224,7 @@ export default function App() {
                   setRideTier(tier);
                   if (activeSection === 'ride') {
                     setVehicleId(tier === 'economy' ? 'mini' : 'sedan');
+                    setSelectedRideTypeKey(tier === 'economy' ? 'economy' : 'comfort');
                   }
                 }}
                 paymentMethod={paymentMethod}
@@ -2762,6 +3254,8 @@ export default function App() {
                 authEmail={firebaseUser?.email}
                 onSignOut={handleSignOut}
                 onNotify={showNotice}
+                effectiveCategories={effectiveCategories}
+                onOpenSupport={() => setSupportChatOpen(true)}
               />
             )}
 
@@ -2815,18 +3309,26 @@ export default function App() {
               ? 'Select Destination (Punjab Cities, Gaon & Stops)'
               : 'Punjab Cities, Gaon & Stops'
           }
-          currentCityLabel={selectedAreaLabel || (userRole === 'driver' ? driverProfile.city : city.name) || city.name}
+          currentCityLabel={
+            sanitizeLocationLabel(
+              selectedAreaLabel ||
+                (userRole === 'driver'
+                  ? driverReadiness.resolvedCityLabel.replace(/,\s*Punjab$/i, '') || driverProfile.city
+                  : city.name),
+              userLocation ?? driverProfile
+            ) || 'Arifwala'
+          }
           isDriverMode={userRole === 'driver'}
           onViewAllPakistan={() => {
             setActivePresetId('pakistan');
-            setSelectedAreaLabel('Suba Punjab');
+            setSelectedAreaLabel('Punjab');
             setFollowDevice(false);
             setFocusCamera({
               center: { lat: 31.1704, lng: 72.7097 },
               zoom: 7,
               key: `all_punjab_${Date.now()}`,
             });
-            showNotice('Suba Punjab Map View (Drivers & Passengers)');
+            showNotice('Punjab Map View (Drivers & Passengers)');
           }}
           onSelectEntry={(entry: PakistanLocationEntry) => {
             const locObj: CityLocation = {
@@ -2866,7 +3368,17 @@ export default function App() {
               setCityId(matchedCity.cityId);
             }
             if (userRole === 'driver') {
-              setDriverProfile((prev) => ({ ...prev, city: entry.name }));
+              setManualDriverCity(entry.name);
+              const nextDrv = {
+                ...driverProfile,
+                city: entry.name,
+                lat: entry.lat,
+                lng: entry.lng,
+              };
+              setDriverProfile(nextDrv);
+              if (auth.currentUser) {
+                syncDriverProfileToCloud(nextDrv, { lat: entry.lat, lng: entry.lng }).catch(() => {});
+              }
             }
             setFocusCamera({
               center: { lat: entry.lat, lng: entry.lng },
@@ -2893,7 +3405,17 @@ export default function App() {
             const matchedCity = findNearestCity({ lat: place.lat, lng: place.lng }, CITIES);
             setCityId(matchedCity.cityId);
             if (userRole === 'driver') {
-              setDriverProfile((prev) => ({ ...prev, city: place.name }));
+              setManualDriverCity(place.name);
+              const nextDrv = {
+                ...driverProfile,
+                city: place.name,
+                lat: place.lat,
+                lng: place.lng,
+              };
+              setDriverProfile(nextDrv);
+              if (auth.currentUser) {
+                syncDriverProfileToCloud(nextDrv, { lat: place.lat, lng: place.lng }).catch(() => {});
+              }
             }
             setFocusCamera({
               center: { lat: place.lat, lng: place.lng },
@@ -2915,6 +3437,7 @@ export default function App() {
             setShowTafseelModal(false);
             handleSelectSection('driver');
           }}
+          onOpenSupport={userRole === 'driver' ? undefined : () => setSupportChatOpen(true)}
         />
 
         <DriverSettingsModal
@@ -2922,11 +3445,8 @@ export default function App() {
           onClose={() => setShowDriverSettingsModal(false)}
           themeMode={driverThemeMode}
           onChangeThemeMode={setDriverThemeMode}
-          onOpenKyc={() => {
-            setShowDriverSettingsModal(false);
-            setDriverHubOpen('register');
-          }}
           onNotify={showNotice}
+          effectiveCategories={effectiveCategories}
         />
 
         <main
@@ -2934,12 +3454,12 @@ export default function App() {
           className={
             userRole === 'customer'
               ? 'flex flex-1 flex-col overflow-y-auto bg-[#F4F6F8] dark:bg-black lg:grid lg:grid-cols-[minmax(0,600px)_360px] lg:justify-center lg:gap-6 lg:overflow-hidden lg:px-6 lg:py-5'
-              : userRole === 'driver' && driverSubView === 'radar'
+              : userRole === 'driver' && driverSubView === 'demand'
               ? 'flex flex-1 flex-col overflow-hidden bg-[#161816]'
-              : 'flex flex-1 flex-col overflow-y-auto bg-[#F4F6F8] dark:bg-black lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-6 lg:overflow-hidden lg:px-6 lg:py-5'
+              : 'flex flex-1 flex-col overflow-y-auto bg-[#F4F6F8] dark:bg-black lg:px-6 lg:py-5'
           }
         >
-          {userRole === 'customer' ? (
+          {userRole === 'customer' && (
             <section
               aria-label="Interactive OpenStreetMap"
               className={
@@ -2999,44 +3519,6 @@ export default function App() {
                 onLiveGpsError={handleMapLiveGpsError}
               />
             </section>
-          ) : (
-            <section
-              aria-label="Driver Live Radar"
-              className={`order-1 px-3 pt-3 lg:order-1 lg:h-full lg:overflow-y-auto lg:p-0 ${
-                driverHubOpen ||
-                driverPaymentOpen ||
-                driverSubView === 'radar' ||
-                driverSubView === 'intercity' ||
-                driverSubView === 'wallet' || driverSubView === 'performance' || driverSubView === 'inbox'
-                  ? driverSubView === 'radar'
-                    ? 'hidden'
-                    : 'hidden'
-                  : 'block'
-              }`}
-            >
-              <div className="mx-auto w-full max-w-2xl">
-                <DriverRadarStage
-                  isOnline={isDriverOnline}
-                  onToggleOnline={handleToggleDriverOnline}
-                  requests={driverRequests}
-                  cityName={city.name}
-                  radiusKm={driverRadarRadiusKm}
-                  onChangeRadiusKm={setDriverRadarRadiusKm}
-                  onRefreshRequests={handleRefreshDriverRequests}
-                  onOpenAllPakistanLocations={() => {
-                    setCityMenuMode('city');
-                    setShowCityMenu(true);
-                  }}
-                  onOpenDemandView={() => setDriverSubView('radar')}
-                  onSelectRequest={(reqId) => {
-                    const found = driverRequests.find((r) => r.id === reqId);
-                    if (found) {
-                      showNotice(`${found.pickupName} → ${found.dropName} (${found.pickupAwayKm} km)`);
-                    }
-                  }}
-                />
-              </div>
-            </section>
           )}
 
           <section
@@ -3046,12 +3528,12 @@ export default function App() {
                 ? isCustomerHomeSheetView
                   ? 'panel-scroll order-2 relative z-10 -mt-4 flex-1 bg-transparent px-0 pb-6 lg:mt-0 lg:h-full lg:overflow-y-auto lg:p-0 lg:pr-1'
                   : 'panel-scroll order-2 flex-1 bg-[#F4F6F8] px-4 pt-3 pb-6 transition-colors dark:bg-black lg:order-1 lg:h-full lg:overflow-y-auto lg:p-0 lg:pr-1'
-                : userRole === 'driver' && driverSubView === 'radar'
-                ? 'order-2 flex-1 flex flex-col p-0 pb-14 lg:pb-0 h-[calc(100vh-56px)] overflow-hidden bg-[#161816]'
-                : 'panel-scroll order-2 flex-1 bg-[#F4F6F8] px-4 pt-3 pb-20 transition-colors dark:bg-black lg:order-2 lg:h-full lg:overflow-y-auto lg:p-0 lg:pr-1'
+                : userRole === 'driver' && driverSubView === 'demand'
+                ? 'order-2 flex-1 flex flex-col p-0 pb-14 h-[calc(100vh-56px)] overflow-hidden bg-[#161816]'
+                : 'panel-scroll order-2 flex-1 bg-[#F4F6F8] px-4 pt-3 pb-24 transition-colors dark:bg-black lg:h-full lg:overflow-y-auto lg:p-0'
             }
           >
-            <div className={userRole === 'customer' ? 'mx-auto w-full max-w-xl' : userRole === 'driver' && driverSubView === 'radar' ? 'h-full w-full flex-1 flex flex-col' : ''}>
+            <div className={userRole === 'customer' ? 'mx-auto w-full max-w-xl' : userRole === 'driver' && driverSubView === 'demand' ? 'h-full w-full flex-1 flex flex-col' : 'mx-auto w-full max-w-2xl'}>
             {!isOnline ? (
               <NoInternetScreen onRetry={() => window.location.reload()} />
             ) : userRole === 'driver' ? (
@@ -3059,20 +3541,30 @@ export default function App() {
                 isOnline={isDriverOnline}
                 onToggleOnline={handleToggleDriverOnline}
                 requests={driverRequests}
-                cityName={city.name}
+                cityName={
+                  sanitizeLocationLabel(
+                    driverReadiness.resolvedCityLabel.replace(/,\s*Punjab$/i, ''),
+                    userLocation ?? driverProfile
+                  ) || 'Arifwala'
+                }
                 todayEarnings={driverEarnings}
                 todayTrips={driverTrips}
-                walletBalance={walletBalance}
+                walletBalance={driverWalletBalance}
+                walletLoaded={driverWalletLoaded}
+                readiness={driverReadiness}
+                highlightChecklistNonce={checklistHighlightNonce}
+                onRequestLocation={handleDriverLiveLocator}
                 companyBalance={companyBalance}
                 govTaxBalance={govTaxBalance}
-                commissionPct={adminSettings.commissionPct}
-                totalTaxPct={
-                  Math.max(0, adminSettings.praTaxPct) +
-                  Math.max(0, adminSettings.whtTaxPct) +
-                  Math.max(0, adminSettings.fedTaxPct)
-                }
+                commissionPct={platformSettings.commissionPercent}
+                totalTaxPct={Math.max(0, platformSettings.taxPercent)}
                 autoDeductCommission={adminSettings.autoDeductCommission !== false}
                 transactions={transactions}
+                bankConfig={driverBankConfig}
+                bankConfigLoaded={driverBankConfigLoaded}
+                bankConfigError={driverBankConfigError}
+                walletProviderDetails={walletProviderDetails}
+                walletProviderDetailsLoaded={walletProviderDetailsLoaded}
                 driverProfile={driverProfile}
                 onUpdateDriverProfile={(next) => {
                   setDriverProfile(next);
@@ -3086,8 +3578,8 @@ export default function App() {
                 onAdvanceTripPhase={handleAdvanceDriverTripPhase}
                 onCompleteDriverTrip={handleCompleteDriverTrip}
                 onRefreshRequests={handleRefreshDriverRequests}
-                onTopUpWallet={handleTopUpWallet}
-                onWithdrawWallet={handleWithdrawWallet}
+                onSubmitTopUpRequest={handleSubmitWalletTopUpRequest}
+                onWithdrawWallet={handleWithdrawDriverWallet}
                 onNotify={showNotice}
                 activeView={driverSubView}
                 onChangeView={setDriverSubView}
@@ -3096,13 +3588,9 @@ export default function App() {
                 paymentOpen={driverPaymentOpen}
                 onChangePaymentOpen={setDriverPaymentOpen}
                 onOpenDriverMenu={() => setIsDrawerOpen(true)}
-                onOpenAllPakistanLocations={() => {
-                  setCityMenuMode('city');
-                  setShowCityMenu(true);
-                }}
-                radarRadiusKm={driverRadarRadiusKm}
-                onChangeRadarRadiusKm={setDriverRadarRadiusKm}
                 userLocation={userLocation}
+                effectiveCategories={effectiveCategories}
+                openTopUpNonce={driverTopUpNonce}
               />
             ) : accountTabOpen ? (
               <CustomerAccountScreens
@@ -3143,6 +3631,7 @@ export default function App() {
                 onBack={() => setAccountTabOpen(null)}
                 onNotify={showNotice}
                 onOpenTafseel={() => setShowTafseelModal(true)}
+                onOpenSupport={() => setSupportChatOpen(true)}
               />
             ) : showCustomerSignUp ? (
               <CustomerSignUpPanel
@@ -3171,39 +3660,88 @@ export default function App() {
                   </button>
                 </div>
                 <RidesAndWalletPanel
-                  rides={rideHistory}
+                  rides={rideHistory.map((r) =>
+                    r.fareBreakdown || !completedFareBreakdowns[r.id]
+                      ? r
+                      : { ...r, fareBreakdown: completedFareBreakdowns[r.id] }
+                  )}
                   savedPlaces={savedPlaces}
                   city={city}
                   walletBalance={walletBalance}
                   transactions={transactions}
                   initialTab={historyTab}
+                  isAuthenticated={Boolean(authReady && firebaseUser && firebaseUser.emailVerified)}
+                  bankConfig={driverBankConfig}
+                  bankConfigLoaded={driverBankConfigLoaded}
+                  bankConfigError={driverBankConfigError}
+                  walletProviderDetails={walletProviderDetails}
+                  walletProviderDetailsLoaded={walletProviderDetailsLoaded}
                   onRebookRide={handleRebookRide}
                   onUseSavedPlace={handleUseSavedPlace}
                   onAddSavedPlace={handleAddSavedPlace}
                   onRemoveSavedPlace={handleRemoveSavedPlace}
-                  onTopUpWallet={handleTopUpWallet}
+                  onSubmitTopUpRequest={handleSubmitWalletTopUpRequest}
+                  onNotify={showNotice}
+                  effectiveCategories={effectiveCategories}
                 />
               </div>
             ) : activeRide && bookingStage === 'active' ? (
               <ActiveRidePanel
                 ride={activeRide}
+                categoryMeta={
+                  effectiveCategories.find(
+                    (c) =>
+                      c.storageVehicleId === activeRide.vehicleId &&
+                      (activeRide.vehicleId !== 'sedan' || c.key === effectiveCategory.key)
+                  ) ?? effectiveCategories.find((c) => c.storageVehicleId === activeRide.vehicleId)
+                }
                 onAdvanceStep={handleAdvanceStep}
                 onSendMessage={handleSendMessage}
                 onCancelRide={handleCancelActiveRide}
                 onCompleteWithRating={handleCompleteWithRating}
+                cancellationFee={platformSettings.cancellationFee}
               />
             ) : bookingStage === 'bidding' ? (
               <div className="space-y-4">
                 <div className="rounded-2xl border border-slate-200 bg-white p-4">
                   <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h1 className="font-display text-lg font-bold text-slate-900">
-                        Choose your driver
-                      </h1>
-                      <p className="mt-0.5 text-xs text-slate-500">
-                        {getVehicleOption(effectiveVehicleId).name} · {pickup.name} →{' '}
-                        {activeSection === 'intercity' ? selectedIntercity.name : drop.name}
-                      </p>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <VehicleImage
+                        categoryKey={effectiveCategory.key}
+                        vehicleId={effectiveVehicleId}
+                        label={effectiveCategory.nameEn}
+                        imageKey={effectiveCategory.imageKey}
+                        approvedVehicleId={effectiveCategory.approvedVehicleId}
+                        vehicleMake={effectiveCategory.vehicleMake}
+                        vehicleModel={effectiveCategory.vehicleModel}
+                        vehicleImage={effectiveCategory.vehicleImage}
+                        className="h-11 w-16 shrink-0 rounded-xl border border-slate-200 bg-[#161920]"
+                      />
+                      <div className="min-w-0">
+                        <h1 className="font-display text-lg font-bold text-slate-900">
+                          Choose your driver
+                        </h1>
+                        <p className="mt-0.5 truncate text-xs text-slate-500">
+                          {effectiveCategory.nameEn}
+                          {(() => {
+                            const bidDisplay = getCategoryVehicleDisplay({
+                              categoryKey: effectiveCategory.key,
+                              vehicleId: effectiveVehicleId,
+                              label: effectiveCategory.nameEn,
+                              imageKey: effectiveCategory.imageKey,
+                              approvedVehicleId: effectiveCategory.approvedVehicleId,
+                              vehicleMake: effectiveCategory.vehicleMake,
+                              vehicleModel: effectiveCategory.vehicleModel,
+                              vehicleImage: effectiveCategory.vehicleImage,
+                            });
+                            return bidDisplay.isCustomAdminVehicle
+                              ? ` (${bidDisplay.vehicleName})`
+                              : '';
+                          })()}{' '}
+                          · {pickup.name} →{' '}
+                          {activeSection === 'intercity' ? selectedIntercity.name : drop.name}
+                        </p>
+                      </div>
                     </div>
                     <div className="shrink-0 text-right">
                       <div className="text-[11px] text-slate-500">Your offer</div>
@@ -3261,6 +3799,7 @@ export default function App() {
                         key={offer.id}
                         offer={offer}
                         riderOfferedFare={offeredFare}
+                        minFareFloor={currentCategoryFloor}
                         onAccept={(o) => acceptOffer(o)}
                         onCounter={handleCounterDriverOffer}
                         onDecline={handleDeclineOffer}
@@ -3276,6 +3815,62 @@ export default function App() {
                 )}
               </div>
             ) : (
+              <div className="space-y-3">
+                {!isAdminSession && customerProfileHydrated && customerProfile.status !== 'verified' && (
+                  <div
+                    role="status"
+                    className={`flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border px-3.5 py-3 shadow-sm ${
+                      customerProfile.status === 'rejected'
+                        ? 'border-red-300 bg-red-50 text-red-950 dark:border-red-800 dark:bg-red-950/60 dark:text-red-100'
+                        : 'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-100'
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-start gap-2">
+                      <AlertTriangle
+                        className={`mt-0.5 h-4 w-4 shrink-0 ${
+                          customerProfile.status === 'rejected'
+                            ? 'text-red-600 dark:text-red-400'
+                            : 'text-amber-600 dark:text-amber-400'
+                        }`}
+                      />
+                      <div className="min-w-0 text-xs">
+                        <div className="font-bold">
+                          {customerProfile.status === 'rejected'
+                            ? 'Passenger Verification Rejected'
+                            : customerProfile.status === 'pending_approval'
+                            ? 'Verification Pending Admin Review'
+                            : 'Complete Passenger Registration to Book Rides'}
+                        </div>
+                        <div className="mt-0.5 text-[11px] opacity-85">
+                          {customerProfile.status === 'rejected'
+                            ? customerProfile.rejectionReason
+                              ? `Reason: ${customerProfile.rejectionReason}`
+                              : 'Please update your CNIC and live photo to book rides.'
+                            : customerProfile.status === 'pending_approval'
+                            ? 'You can browse routes & fares now. Booking rides unlocks once Admin approves your CNIC & live photo.'
+                            : 'Upload CNIC front/back and live camera photo to unlock ride booking.'}
+                        </div>
+                      </div>
+                    </div>
+                    {customerProfile.status !== 'pending_approval' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openRegistrationGate('customer', customerProfile.rejectionReason || null)
+                        }
+                        className={`min-h-[34px] shrink-0 rounded-xl px-3 text-[11px] font-bold cursor-pointer ${
+                          customerProfile.status === 'rejected'
+                            ? 'bg-red-600 text-white hover:bg-red-700'
+                            : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                        }`}
+                      >
+                        {customerProfile.status === 'rejected'
+                          ? 'Update & Resubmit'
+                          : 'Complete Registration'}
+                      </button>
+                    )}
+                  </div>
+                )}
               <CustomerHomeBooking
                 activeSection={activeSection}
                 onSelectSection={handleSelectSection}
@@ -3303,6 +3898,12 @@ export default function App() {
                 rideTypes={cloudRideTypes}
                 effectiveVehicleId={effectiveVehicleId}
                 onSelectVehicleId={setVehicleId}
+                selectedCategoryKey={effectiveCategory.key}
+                onSelectCategoryKey={setSelectedRideTypeKey}
+                fareEstimate={fareEstimate}
+                categoryEstimatedTotals={categoryEstimatedTotals}
+                platformSettings={platformSettings}
+                faresLoading={Boolean(authReady && firebaseUser && !rideTypesLoaded)}
                 offeredFare={offeredFare}
                 onChangeOfferedFare={setOfferedFare}
                 fareStep={fareStep}
@@ -3332,6 +3933,7 @@ export default function App() {
                 onStartBidding={handleStartBidding}
                 onNotify={showNotice}
               />
+              </div>
             )}
             </div>
           </section>
@@ -3347,10 +3949,34 @@ export default function App() {
               setDriverPaymentOpen(null);
               setDriverSubView(view);
             }}
+            onTopUp={() => {
+              setDriverHubOpen(null);
+              setDriverPaymentOpen(null);
+              setDriverTopUpNonce((n) => n + 1);
+              setDriverSubView('wallet');
+            }}
           />
         )}
       </>
     )}
+    <SupportChatModal
+          open={supportChatOpen}
+          onClose={() => setSupportChatOpen(false)}
+          userRole={userRole}
+          userName={
+            userRole === 'driver'
+              ? driverProfile.fullName || firebaseUser?.displayName || 'Driver'
+              : customerProfile.fullName || firebaseUser?.displayName || 'Customer'
+          }
+          userEmail={
+            userRole === 'driver'
+              ? firebaseUser?.email || ''
+              : customerProfile.email || firebaseUser?.email || ''
+          }
+          firebaseUid={firebaseUser?.uid}
+          emailVerified={firebaseUser?.emailVerified}
+          onNotify={showNotice}
+        />
         <OfflineIndicator />
         {needsCustomerGmailGate && (
           <CustomerGmailGate

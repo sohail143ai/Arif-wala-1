@@ -1,0 +1,43 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Default deny everything
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isVerifiedUser() {
+      return request.auth != null
+        && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser()
+        && (
+          request.auth.token.email == 'sohail81467153@gmail.com'
+          || request.auth.token.email == 'amir81467153@gmail.com'
+        );
+    }
+
+    // Driver wallet bank-transfer payment receipts:
+    // - Only the owning verified driver can upload (create) and read their own receipts.
+    // - Only verified admins can read all receipts.
+    // - Receipts are immutable (no overwrite/update or client delete).
+    // - Enforces allowed MIME types (JPEG, PNG, WebP, PDF) and 5 MB max size.
+    match /wallet-receipts/{uid}/{fileName} {
+      allow read: if isVerifiedUser() && (request.auth.uid == uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && request.auth.uid == uid
+        && fileName.matches('^[a-zA-Z0-9._\\-]{1,120}$')
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('image/(jpeg|jpg|png|webp)')
+          || request.resource.contentType == 'application/pdf'
+        );
+      allow update, delete: if false;
+    }
+  }
+}

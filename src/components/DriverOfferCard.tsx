@@ -6,6 +6,7 @@ import { formatINR } from '../utils/fare';
 interface DriverOfferCardProps {
   offer: DriverOffer;
   riderOfferedFare: number;
+  minFareFloor?: number;
   onAccept: (offer: DriverOffer) => void;
   onCounter: (offerId: string, counterFare: number) => void;
   onDecline: (offerId: string) => void;
@@ -14,14 +15,16 @@ interface DriverOfferCardProps {
 export function DriverOfferCard({
   offer,
   riderOfferedFare,
+  minFareFloor,
   onAccept,
   onCounter,
   onDecline,
 }: DriverOfferCardProps) {
+  const effectiveFloor = Math.max(0, minFareFloor ?? riderOfferedFare);
   const [imgFailed, setImgFailed] = useState(false);
   const [showCounter, setShowCounter] = useState(false);
   const [counterValue, setCounterValue] = useState(
-    Math.max(riderOfferedFare, Math.round((riderOfferedFare + offer.claimedFare) / 2 / 5) * 5)
+    Math.max(effectiveFloor, riderOfferedFare, Math.round((riderOfferedFare + offer.claimedFare) / 2 / 5) * 5)
   );
 
   const diff = offer.claimedFare - riderOfferedFare;
@@ -113,10 +116,15 @@ export function DriverOfferCard({
             <span className="font-mono text-xs text-slate-500">Rs.</span>
             <input
               type="number"
-              min={20}
-              step={5}
+              min={effectiveFloor}
+              step={10}
               value={counterValue}
-              onChange={(e) => setCounterValue(Number(e.target.value) || 0)}
+              onChange={(e) => setCounterValue(Math.max(0, Number(e.target.value) || 0))}
+              onBlur={() => {
+                if (effectiveFloor > 0 && counterValue < effectiveFloor) {
+                  setCounterValue(effectiveFloor);
+                }
+              }}
               className="w-full font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none"
               aria-label="Counter fare amount"
             />
@@ -124,7 +132,8 @@ export function DriverOfferCard({
           <button
             type="button"
             onClick={() => {
-              onCounter(offer.id, Math.max(20, counterValue));
+              const safeBid = Math.max(effectiveFloor, counterValue);
+              onCounter(offer.id, safeBid);
               setShowCounter(false);
             }}
             className="min-h-[38px] rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white transition-colors hover:bg-slate-800 whitespace-nowrap cursor-pointer"

@@ -48,6 +48,26 @@ service cloud.firestore {
         || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
     }
 
+    function isRegisteredDriver() {
+      return isVerifiedUser()
+        && (
+          exists(/databases/$(database)/documents/drivers/$(request.auth.uid))
+          || exists(/databases/$(database)/documents/driverProfiles/$(request.auth.uid))
+        );
+    }
+
+    function isRegisteredCustomer() {
+      return isVerifiedUser()
+        && (
+          exists(/databases/$(database)/documents/customerProfiles/$(request.auth.uid))
+          || exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        );
+    }
+
+    function isAuthorizedWalletUser() {
+      return isAdmin() || isRegisteredDriver() || isRegisteredCustomer();
+    }
+
     // ---- Entity Validation Blueprints ----
     function isValidAdminRecord(data) {
       return data.keys().hasAll(['uid', 'email', 'role', 'createdAt'])
@@ -87,6 +107,85 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPlatformSettings(data) {
+      return data.keys().hasOnly([
+          'appNameEn', 'appNameUr', 'defaultCity', 'currency',
+          'commissionPercent', 'cancellationFee', 'dispatchRadiusKm', 'taxPercent',
+          'autoApproveDrivers', 'maintenanceMode', 'surgeEnabled', 'minVehicleYear',
+          'alertsEnabled', 'autoBackupEnabled', 'supportEmail', 'helplinePhone',
+          'ownerId', 'updatedAt'
+        ])
+        && data.keys().hasAll(['updatedAt'])
+        && data.updatedAt is timestamp
+        && (!data.keys().hasAny(['ownerId']) || isValidId(data.ownerId))
+        && (!data.keys().hasAny(['appNameEn']) || (data.appNameEn is string && data.appNameEn.size() <= 200))
+        && (!data.keys().hasAny(['appNameUr']) || (data.appNameUr is string && data.appNameUr.size() <= 200))
+        && (!data.keys().hasAny(['defaultCity']) || (data.defaultCity is string && data.defaultCity.size() <= 120))
+        && (!data.keys().hasAny(['currency']) || (data.currency is string && data.currency.size() <= 20))
+        && (!data.keys().hasAny(['commissionPercent']) || data.commissionPercent is number)
+        && (!data.keys().hasAny(['cancellationFee']) || data.cancellationFee is number)
+        && (!data.keys().hasAny(['dispatchRadiusKm']) || data.dispatchRadiusKm is number)
+        && (!data.keys().hasAny(['taxPercent']) || data.taxPercent is number)
+        && (!data.keys().hasAny(['autoApproveDrivers']) || data.autoApproveDrivers is bool)
+        && (!data.keys().hasAny(['maintenanceMode']) || data.maintenanceMode is bool)
+        && (!data.keys().hasAny(['surgeEnabled']) || data.surgeEnabled is bool)
+        && (!data.keys().hasAny(['minVehicleYear']) || data.minVehicleYear is number)
+        && (!data.keys().hasAny(['alertsEnabled']) || data.alertsEnabled is bool)
+        && (!data.keys().hasAny(['autoBackupEnabled']) || data.autoBackupEnabled is bool)
+        && (!data.keys().hasAny(['supportEmail']) || (data.supportEmail is string && data.supportEmail.size() <= 200))
+        && (!data.keys().hasAny(['helplinePhone']) || (data.helplinePhone is string && data.helplinePhone.size() <= 60));
+    }
+
+    function hasValidAdminTimestamps(data) {
+      return (!data.keys().hasAny(['createdAt']) || data.createdAt is timestamp)
+        && (!data.keys().hasAny(['updatedAt']) || data.updatedAt is timestamp);
+    }
+
+    function isValidBankConfig(data) {
+      return data.keys().hasAll(['bankName', 'accountTitle', 'iban', 'active', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly([
+          'bankName', 'accountTitle', 'iban', 'accountNumber',
+          'branch', 'instructions', 'active', 'updatedBy', 'updatedAt'
+        ])
+        && data.bankName is string && data.bankName.size() >= 1 && data.bankName.size() <= 80
+        && data.accountTitle is string && data.accountTitle.size() >= 1 && data.accountTitle.size() <= 120
+        && data.iban is string && data.iban.size() >= 8 && data.iban.size() <= 40
+        && (!data.keys().hasAny(['accountNumber']) || (data.accountNumber is string && data.accountNumber.size() <= 40))
+        && (!data.keys().hasAny(['branch']) || (data.branch is string && data.branch.size() <= 120))
+        && (!data.keys().hasAny(['instructions']) || (data.instructions is string && data.instructions.size() <= 300))
+        && data.active is bool
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isSensitivePaymentMethod(data, methodId) {
+      return methodId == 'pm-1798533870854'
+        || data.keys().hasAny(['iban', 'accountNumber', 'accountTitle'])
+        || (data.keys().hasAny(['category']) && data.category == 'bank')
+        || (data.keys().hasAny(['providerKey']) && data.providerKey == 'meezan');
+    }
+
+    function isValidPublicPaymentMethod(data) {
+      return data.keys().hasAll(['id', 'label', 'enabled', 'sortOrder', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'label', 'hint', 'category', 'providerKey',
+          'enabled', 'active', 'minAmount', 'maxAmount', 'feePercent',
+          'sortOrder', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 64
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 80
+        && (!data.keys().hasAny(['hint']) || (data.hint is string && data.hint.size() <= 160))
+        && (!data.keys().hasAny(['category']) || (data.category is string && data.category.size() <= 40))
+        && (!data.keys().hasAny(['providerKey']) || data.providerKey in ['easypaisa', 'jazzcash', 'meezan'])
+        && data.enabled is bool
+        && (!data.keys().hasAny(['active']) || data.active is bool)
+        && (!data.keys().hasAny(['minAmount']) || (data.minAmount is number && data.minAmount >= 0 && data.minAmount <= 10000000))
+        && (!data.keys().hasAny(['maxAmount']) || (data.maxAmount is number && data.maxAmount >= 0 && data.maxAmount <= 100000000))
+        && (!data.keys().hasAny(['feePercent']) || (data.feePercent is number && data.feePercent >= 0 && data.feePercent <= 100))
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 100
+        && data.updatedAt is timestamp;
+    }
+
     function isValidUserRecord(data) {
       return data.keys().hasAll([
           'uid', 'ownerId', 'fullName', 'phone', 'email', 'city',
@@ -104,7 +203,7 @@ service cloud.firestore {
         && data.email is string && data.email.size() <= 120
         && data.city is string && data.city.size() <= 60
         && data.role in ['passenger', 'driver']
-        && data.status in ['active', 'unregistered', 'pending_approval', 'otp_sent', 'verified', 'suspended']
+        && data.status in ['active', 'unregistered', 'pending_approval', 'otp_sent', 'verified', 'rejected', 'suspended']
         && data.walletBalance is number && data.walletBalance >= 0 && data.walletBalance <= 10000000
         && (!data.keys().hasAny(['rating']) || (data.rating is number && data.rating >= 0 && data.rating <= 5))
         && (!data.keys().hasAny(['tripsCount']) || (data.tripsCount is int && data.tripsCount >= 0 && data.tripsCount <= 100000))
@@ -119,28 +218,48 @@ service cloud.firestore {
           'preferredPayment', 'intercityCities', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'uid', 'ownerId', 'fullName', 'phone', 'city', 'vehicleType',
-          'vehicleModel', 'plateNumber', 'cnicNumber', 'licenseNumber', 'docsCount',
-          'registrationStatus', 'isOnline', 'preferredPayment', 'intercityCities',
+          'uid', 'ownerId', 'fullName', 'phone', 'email', 'city', 'vehicleType',
+          'vehicleModel', 'approvedVehicleId', 'vehicleMake', 'vehicleOrigin',
+          'plateNumber', 'cnicNumber', 'licenseNumber', 'docsCount',
+          'hasPhoto', 'hasCnicFront', 'hasCnicBack',
+          'hasLicenseFront', 'hasLicenseBack', 'hasVehiclePhotoFront', 'hasVehiclePhotoSide', 'hasVehicleDocument',
+          'cnicFrontDocId', 'cnicBackDocId', 'livePhotoDocId',
+          'registrationStatus', 'rejectionReason', 'isOnline', 'preferredPayment', 'intercityCities',
           'walletBalance', 'rating', 'tripsCount', 'lat', 'lng', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
         && isValidId(data.ownerId)
         && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100
         && data.phone is string && data.phone.size() <= 32
+        && (!data.keys().hasAny(['email']) || (data.email is string && data.email.size() <= 120))
         && data.city is string && data.city.size() <= 60
         && data.vehicleType in ['mini', 'sedan', 'auto', 'moto', 'freight', 'intercity']
         && data.vehicleModel is string && data.vehicleModel.size() <= 80
+        && (!data.keys().hasAny(['approvedVehicleId']) || (data.approvedVehicleId is string && data.approvedVehicleId.size() <= 64))
+        && (!data.keys().hasAny(['vehicleMake']) || (data.vehicleMake is string && data.vehicleMake.size() <= 60))
+        && (!data.keys().hasAny(['vehicleOrigin']) || data.vehicleOrigin in ['Pakistan-assembled', 'JDM'])
         && data.plateNumber is string && data.plateNumber.size() <= 32
         && (!data.keys().hasAny(['cnicNumber']) || (data.cnicNumber is string && data.cnicNumber.size() <= 32))
         && (!data.keys().hasAny(['licenseNumber']) || (data.licenseNumber is string && data.licenseNumber.size() <= 40))
         && (!data.keys().hasAny(['docsCount']) || (data.docsCount is int && data.docsCount >= 0 && data.docsCount <= 5))
-        && data.registrationStatus in ['draft', 'submitted', 'verified', 'suspended']
+        && (!data.keys().hasAny(['hasPhoto']) || data.hasPhoto is bool)
+        && (!data.keys().hasAny(['hasCnicFront']) || data.hasCnicFront is bool)
+        && (!data.keys().hasAny(['hasCnicBack']) || data.hasCnicBack is bool)
+        && (!data.keys().hasAny(['hasLicenseFront']) || data.hasLicenseFront is bool)
+        && (!data.keys().hasAny(['hasLicenseBack']) || data.hasLicenseBack is bool)
+        && (!data.keys().hasAny(['hasVehiclePhotoFront']) || data.hasVehiclePhotoFront is bool)
+        && (!data.keys().hasAny(['hasVehiclePhotoSide']) || data.hasVehiclePhotoSide is bool)
+        && (!data.keys().hasAny(['hasVehicleDocument']) || data.hasVehicleDocument is bool)
+        && (!data.keys().hasAny(['cnicFrontDocId']) || (data.cnicFrontDocId is string && data.cnicFrontDocId.size() <= 160))
+        && (!data.keys().hasAny(['cnicBackDocId']) || (data.cnicBackDocId is string && data.cnicBackDocId.size() <= 160))
+        && (!data.keys().hasAny(['livePhotoDocId']) || (data.livePhotoDocId is string && data.livePhotoDocId.size() <= 160))
+        && data.registrationStatus in ['draft', 'submitted', 'verified', 'rejected', 'suspended']
+        && (!data.keys().hasAny(['rejectionReason']) || (data.rejectionReason is string && data.rejectionReason.size() <= 300))
         && data.isOnline is bool
         && data.preferredPayment in ['easypaisa', 'jazzcash', 'cash', 'bank']
         && data.intercityCities is list && data.intercityCities.size() <= 5
         && (data.intercityCities.size() == 0 || data.intercityCities[0] is string)
-        && (!data.keys().hasAny(['walletBalance']) || (data.walletBalance is number && data.walletBalance >= 0 && data.walletBalance <= 10000000))
+        && (!data.keys().hasAny(['walletBalance']) || (data.walletBalance is number && data.walletBalance >= -500000 && data.walletBalance <= 10000000))
         && (!data.keys().hasAny(['rating']) || (data.rating is number && data.rating >= 0 && data.rating <= 5))
         && (!data.keys().hasAny(['tripsCount']) || (data.tripsCount is int && data.tripsCount >= 0 && data.tripsCount <= 100000))
         && (!data.keys().hasAny(['lat']) || (data.lat is number && data.lat >= -90 && data.lat <= 90))
@@ -157,22 +276,42 @@ service cloud.firestore {
           'intercityCities', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'fullName', 'phone', 'city', 'vehicleType',
-          'vehicleModel', 'plateNumber', 'cnicNumber', 'licenseNumber',
-          'docsCount', 'registrationStatus', 'preferredPayment',
+          'ownerId', 'fullName', 'phone', 'email', 'city', 'vehicleType',
+          'vehicleModel', 'approvedVehicleId', 'vehicleMake', 'vehicleOrigin',
+          'plateNumber', 'cnicNumber', 'licenseNumber', 'docsCount',
+          'hasPhoto', 'hasCnicFront', 'hasCnicBack',
+          'hasLicenseFront', 'hasLicenseBack', 'hasVehiclePhotoFront', 'hasVehiclePhotoSide', 'hasVehicleDocument',
+          'cnicFrontDocId', 'cnicBackDocId', 'livePhotoDocId',
+          'registrationStatus', 'rejectionReason', 'preferredPayment',
           'intercityCities', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100
         && data.phone is string && data.phone.size() <= 32
+        && (!data.keys().hasAny(['email']) || (data.email is string && data.email.size() <= 120))
         && data.city is string && data.city.size() <= 60
         && data.vehicleType in ['mini', 'sedan', 'auto', 'moto', 'freight', 'intercity']
         && data.vehicleModel is string && data.vehicleModel.size() <= 80
+        && (!data.keys().hasAny(['approvedVehicleId']) || (data.approvedVehicleId is string && data.approvedVehicleId.size() <= 64))
+        && (!data.keys().hasAny(['vehicleMake']) || (data.vehicleMake is string && data.vehicleMake.size() <= 60))
+        && (!data.keys().hasAny(['vehicleOrigin']) || data.vehicleOrigin in ['Pakistan-assembled', 'JDM'])
         && data.plateNumber is string && data.plateNumber.size() <= 32
         && data.cnicNumber is string && data.cnicNumber.size() <= 32
         && data.licenseNumber is string && data.licenseNumber.size() <= 40
         && data.docsCount is int && data.docsCount >= 0 && data.docsCount <= 5
-        && data.registrationStatus in ['draft', 'submitted', 'verified']
+        && (!data.keys().hasAny(['hasPhoto']) || data.hasPhoto is bool)
+        && (!data.keys().hasAny(['hasCnicFront']) || data.hasCnicFront is bool)
+        && (!data.keys().hasAny(['hasCnicBack']) || data.hasCnicBack is bool)
+        && (!data.keys().hasAny(['hasLicenseFront']) || data.hasLicenseFront is bool)
+        && (!data.keys().hasAny(['hasLicenseBack']) || data.hasLicenseBack is bool)
+        && (!data.keys().hasAny(['hasVehiclePhotoFront']) || data.hasVehiclePhotoFront is bool)
+        && (!data.keys().hasAny(['hasVehiclePhotoSide']) || data.hasVehiclePhotoSide is bool)
+        && (!data.keys().hasAny(['hasVehicleDocument']) || data.hasVehicleDocument is bool)
+        && (!data.keys().hasAny(['cnicFrontDocId']) || (data.cnicFrontDocId is string && data.cnicFrontDocId.size() <= 160))
+        && (!data.keys().hasAny(['cnicBackDocId']) || (data.cnicBackDocId is string && data.cnicBackDocId.size() <= 160))
+        && (!data.keys().hasAny(['livePhotoDocId']) || (data.livePhotoDocId is string && data.livePhotoDocId.size() <= 160))
+        && data.registrationStatus in ['draft', 'submitted', 'verified', 'rejected']
+        && (!data.keys().hasAny(['rejectionReason']) || (data.rejectionReason is string && data.rejectionReason.size() <= 300))
         && data.preferredPayment in ['easypaisa', 'jazzcash', 'cash', 'bank']
         && data.intercityCities is list && data.intercityCities.size() <= 5
         && (data.intercityCities.size() == 0 || data.intercityCities[0] is string)
@@ -188,7 +327,9 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'ownerId', 'fullName', 'phone', 'email', 'cnicNumber',
-          'hasPhoto', 'hasCnicFront', 'hasCnicBack', 'status',
+          'hasPhoto', 'hasCnicFront', 'hasCnicBack',
+          'cnicFrontDocId', 'cnicBackDocId', 'livePhotoDocId',
+          'status', 'rejectionReason',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
@@ -199,7 +340,11 @@ service cloud.firestore {
         && data.hasPhoto is bool
         && data.hasCnicFront is bool
         && data.hasCnicBack is bool
-        && data.status in ['unregistered', 'pending_approval', 'otp_sent', 'verified']
+        && (!data.keys().hasAny(['cnicFrontDocId']) || (data.cnicFrontDocId is string && data.cnicFrontDocId.size() <= 160))
+        && (!data.keys().hasAny(['cnicBackDocId']) || (data.cnicBackDocId is string && data.cnicBackDocId.size() <= 160))
+        && (!data.keys().hasAny(['livePhotoDocId']) || (data.livePhotoDocId is string && data.livePhotoDocId.size() <= 160))
+        && data.status in ['unregistered', 'pending_approval', 'otp_sent', 'verified', 'rejected']
+        && (!data.keys().hasAny(['rejectionReason']) || (data.rejectionReason is string && data.rejectionReason.size() <= 300))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -342,13 +487,79 @@ service cloud.firestore {
 
     function isValidWalletTransaction(data) {
       return data.keys().hasAll(['ownerId', 'title', 'amount', 'type', 'createdAt'])
-        && data.keys().hasOnly(['ownerId', 'title', 'amount', 'type', 'dateLabel', 'createdAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'amount', 'type', 'dateLabel', 'status',
+          'rideId', 'paymentMethod', 'bankName', 'accountRef',
+          'receiptId', 'receiptPath', 'receiptFileName', 'receiptContentType', 'receiptSizeBytes',
+          'transferRef', 'transferDate', 'reviewedBy', 'reviewedAt', 'reviewNote',
+          'fareAmount', 'commissionAmount', 'taxAmount', 'netEffect',
+          'balanceAfter', 'createdAt'
+        ])
         && isValidId(data.ownerId)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
-        && data.amount is number && data.amount >= -500000 && data.amount <= 500000
-        && data.type in ['topup', 'ride', 'driver_earning', 'payout', 'commission']
+        && data.amount is number && data.amount >= -500000 && data.amount <= 1000000
+        && data.type in ['topup', 'topup_request', 'ride', 'driver_earning', 'payout', 'commission', 'tax']
         && (!data.keys().hasAny(['dateLabel']) || (data.dateLabel is string && data.dateLabel.size() <= 40))
+        && (!data.keys().hasAny(['status']) || data.status in ['completed', 'pending_verification', 'approved', 'rejected'])
+        && (!data.keys().hasAny(['rideId']) || isValidId(data.rideId))
+        && (!data.keys().hasAny(['paymentMethod']) || data.paymentMethod in ['jazzcash', 'easypaisa', 'bank', 'cash', 'wallet', 'card', 'upi'])
+        && (!data.keys().hasAny(['bankName']) || (data.bankName is string && data.bankName.size() <= 80))
+        && (!data.keys().hasAny(['accountRef']) || (data.accountRef is string && data.accountRef.size() <= 60))
+        && (!data.keys().hasAny(['receiptId']) || (data.receiptId is string && data.receiptId.matches('^rcpt_[a-zA-Z0-9_\\-]{4,80}$')))
+        && (!data.keys().hasAny(['receiptPath']) || (data.receiptPath is string && data.receiptPath.size() >= 1 && data.receiptPath.size() <= 260))
+        && (!data.keys().hasAny(['receiptFileName']) || (data.receiptFileName is string && data.receiptFileName.size() <= 140))
+        && (!data.keys().hasAny(['receiptContentType']) || data.receiptContentType in ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf'])
+        && (!data.keys().hasAny(['receiptSizeBytes']) || (data.receiptSizeBytes is int && data.receiptSizeBytes > 0 && data.receiptSizeBytes <= 5242880))
+        && (!data.keys().hasAny(['transferRef']) || (data.transferRef is string && data.transferRef.size() <= 80))
+        && (!data.keys().hasAny(['transferDate']) || (data.transferDate is string && data.transferDate.size() <= 20))
+        && (!data.keys().hasAny(['reviewedBy']) || isValidId(data.reviewedBy))
+        && (!data.keys().hasAny(['reviewedAt']) || data.reviewedAt is timestamp)
+        && (!data.keys().hasAny(['reviewNote']) || (data.reviewNote is string && data.reviewNote.size() <= 240))
+        && (!data.keys().hasAny(['fareAmount']) || (data.fareAmount is number && data.fareAmount >= 0 && data.fareAmount <= 500000))
+        && (!data.keys().hasAny(['commissionAmount']) || (data.commissionAmount is number && data.commissionAmount >= 0 && data.commissionAmount <= 500000))
+        && (!data.keys().hasAny(['taxAmount']) || (data.taxAmount is number && data.taxAmount >= 0 && data.taxAmount <= 500000))
+        && (!data.keys().hasAny(['netEffect']) || (data.netEffect is number && data.netEffect >= -500000 && data.netEffect <= 500000))
+        && (!data.keys().hasAny(['balanceAfter']) || (data.balanceAfter is number && data.balanceAfter >= -500000 && data.balanceAfter <= 10000000))
         && data.createdAt is timestamp;
+    }
+
+    function isValidWalletReceipt(data) {
+      return data.keys().hasAll([
+          'driverId', 'ownerId', 'fileName', 'contentType',
+          'sizeBytes', 'dataBase64', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'driverId', 'ownerId', 'txId', 'fileName',
+          'contentType', 'sizeBytes', 'dataBase64', 'createdAt'
+        ])
+        && isValidId(data.driverId)
+        && isValidId(data.ownerId)
+        && data.driverId == data.ownerId
+        && (!data.keys().hasAny(['txId']) || isValidId(data.txId))
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 140
+        && data.contentType in ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf']
+        && data.sizeBytes is int && data.sizeBytes > 0 && data.sizeBytes <= 665600
+        && data.dataBase64 is string && data.dataBase64.size() >= 1 && data.dataBase64.size() <= 920000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidIdentityDocument(data) {
+      return data.keys().hasAll([
+          'ownerId', 'role', 'docType', 'contentType',
+          'sizeBytes', 'dataBase64', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'role', 'docType', 'contentType',
+          'sizeBytes', 'dataBase64', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.role in ['driver', 'customer']
+        && data.docType in ['cnicFront', 'cnicBack', 'livePhoto', 'licenseFront', 'licenseBack', 'vehiclePhotoFront', 'vehiclePhotoSide', 'vehicleDocument']
+        && data.contentType in ['image/jpeg', 'image/jpg', 'image/png', 'image/webp']
+        && data.sizeBytes is int && data.sizeBytes > 0 && data.sizeBytes <= 665600
+        && data.dataBase64 is string && data.dataBase64.size() >= 1 && data.dataBase64.size() <= 920000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isValidCompanyLedgerEntry(data) {
@@ -368,6 +579,30 @@ service cloud.firestore {
         && data.commissionAmount is number && data.commissionAmount > 0 && data.commissionAmount <= 250000
         && data.source in ['city_ride', 'intercity', 'radar']
         && data.createdAt is timestamp;
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll([
+          'ticketRef', 'ownerId', 'userName', 'userRole', 'topic',
+          'lastMessage', 'status', 'messages', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ticketRef', 'ownerId', 'userName', 'userRole', 'userEmail', 'topic',
+          'lastMessage', 'status', 'messages', 'adminReply', 'createdAt', 'updatedAt'
+        ])
+        && data.ticketRef is string && data.ticketRef.size() >= 4 && data.ticketRef.size() <= 32
+        && isValidId(data.ownerId)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100
+        && data.userRole in ['customer', 'driver']
+        && (!data.keys().hasAny(['userEmail']) || (data.userEmail is string && data.userEmail.size() <= 120))
+        && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 64
+        && data.lastMessage is string && data.lastMessage.size() >= 1 && data.lastMessage.size() <= 500
+        && data.status in ['open', 'resolved']
+        && data.messages is list && data.messages.size() >= 1 && data.messages.size() <= 50
+        && data.messages[0] is map
+        && (!data.keys().hasAny(['adminReply']) || (data.adminReply is string && data.adminReply.size() <= 600))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     // ---- Collections ----
@@ -418,28 +653,56 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 3. Shared Rasta Fleet Admin Settings Mirror (/settings/global)
+    // 3. Shared Settings (/settings/global + /settings/platform)
     match /settings/{settingId} {
-      allow get: if isValidId(settingId) && settingId == 'global' && isVerifiedUser();
+      allow get: if isValidId(settingId) && (
+        settingId == 'platform'
+        || (settingId == 'global' && isVerifiedUser())
+      );
       allow list: if isAdmin();
       allow create: if isValidId(settingId)
-        && settingId == 'global'
         && isAdmin()
-        && isValidAdminSettings(incoming())
-        && incoming().updatedBy == request.auth.uid
-        && incoming().updatedAt == request.time;
-      allow update: if isValidId(settingId)
-        && settingId == 'global'
-        && isAdmin()
-        && isValidAdminSettings(incoming())
-        && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'commissionPct', 'praTaxPct', 'whtTaxPct', 'fedTaxPct',
-          'autoDeductCommission', 'payoutCutoff', 'taxFilingDay',
-          'adminPhone', 'adminEmail', 'webhookEndpoint', 'fareRates',
-          'updatedBy', 'updatedAt'
-        ]);
+        && (
+          (
+            settingId == 'global'
+            && isValidAdminSettings(incoming())
+            && incoming().updatedBy == request.auth.uid
+          )
+          || (
+            settingId == 'platform'
+            && isValidPlatformSettings(incoming())
+            && incoming().ownerId == request.auth.uid
+          )
+        );
+      allow update: if isValidId(settingId)
+        && isAdmin()
+        && incoming().updatedAt == request.time
+        && (
+          (
+            settingId == 'global'
+            && isValidAdminSettings(incoming())
+            && incoming().updatedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'commissionPct', 'praTaxPct', 'whtTaxPct', 'fedTaxPct',
+              'autoDeductCommission', 'payoutCutoff', 'taxFilingDay',
+              'adminPhone', 'adminEmail', 'webhookEndpoint', 'fareRates',
+              'updatedBy', 'updatedAt'
+            ])
+          )
+          || (
+            settingId == 'platform'
+            && isValidPlatformSettings(incoming())
+            && (!existing().keys().hasAny(['ownerId']) || incoming().ownerId == existing().ownerId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'appNameEn', 'appNameUr', 'defaultCity', 'currency',
+              'commissionPercent', 'cancellationFee', 'dispatchRadiusKm', 'taxPercent',
+              'autoApproveDrivers', 'maintenanceMode', 'surgeEnabled', 'minVehicleYear',
+              'alertsEnabled', 'autoBackupEnabled', 'supportEmail', 'helplinePhone',
+              'ownerId', 'updatedAt'
+            ])
+          )
+        );
       allow delete: if false;
     }
 
@@ -479,14 +742,18 @@ service cloud.firestore {
     match /drivers/{driverId} {
       allow get: if isValidId(driverId) && (isOwner(driverId) || isAdmin());
       allow list: if isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid);
-      allow create: if isValidId(driverId)
-        && isOwner(driverId)
-        && isValidDriverRecord(incoming())
-        && incoming().uid == request.auth.uid
-        && incoming().ownerId == request.auth.uid
-        && incoming().registrationStatus in ['draft', 'submitted']
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+      allow create: if isValidId(driverId) && (
+        (isAdmin() && isValidDriverRecord(incoming()) && hasValidAdminTimestamps(incoming()))
+        || (
+          isOwner(driverId)
+          && isValidDriverRecord(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().ownerId == request.auth.uid
+          && incoming().registrationStatus in ['draft', 'submitted']
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+        )
+      );
       allow update: if isValidId(driverId)
         && isVerifiedUser()
         && isValidDriverRecord(incoming())
@@ -501,12 +768,17 @@ service cloud.firestore {
             && (
               incoming().registrationStatus in ['draft', 'submitted']
               || (existing().registrationStatus == 'verified' && incoming().registrationStatus == 'verified')
+              || (existing().registrationStatus == 'rejected' && incoming().registrationStatus in ['rejected', 'submitted'])
             )
             && existing().registrationStatus != 'suspended'
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'fullName', 'phone', 'city', 'vehicleType', 'vehicleModel',
+              'fullName', 'phone', 'email', 'city', 'vehicleType', 'vehicleModel',
+              'approvedVehicleId', 'vehicleMake', 'vehicleOrigin',
               'plateNumber', 'cnicNumber', 'licenseNumber', 'docsCount',
-              'registrationStatus', 'isOnline', 'preferredPayment',
+              'hasPhoto', 'hasCnicFront', 'hasCnicBack',
+              'hasLicenseFront', 'hasLicenseBack', 'hasVehiclePhotoFront', 'hasVehiclePhotoSide', 'hasVehicleDocument',
+              'cnicFrontDocId', 'cnicBackDocId', 'livePhotoDocId',
+              'registrationStatus', 'rejectionReason', 'isOnline', 'preferredPayment',
               'intercityCities', 'walletBalance', 'lat', 'lng', 'updatedAt'
             ])
           )
@@ -514,44 +786,47 @@ service cloud.firestore {
       allow delete: if isValidId(driverId) && isAdmin();
     }
 
-    // 6. Driver KYC Profiles (legacy/detail sync)
+    // 6. Driver KYC Profiles (legacy/detail sync + shared Admin access)
     match /driverProfiles/{driverId} {
-      allow get: if isValidId(driverId) && (isOwner(driverId) || isAdmin());
-      allow list: if isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid);
-      allow create: if isValidId(driverId)
-        && isOwner(driverId)
-        && isValidDriverProfile(incoming())
-        && incoming().ownerId == request.auth.uid
-        && incoming().registrationStatus in ['draft', 'submitted']
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isValidId(driverId)
-        && isVerifiedUser()
-        && isValidDriverProfile(incoming())
-        && incoming().ownerId == existing().ownerId
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
-            'registrationStatus', 'fullName', 'phone', 'city',
-            'vehicleType', 'vehicleModel', 'plateNumber', 'cnicNumber',
-            'licenseNumber', 'docsCount', 'preferredPayment',
-            'intercityCities', 'updatedAt'
-          ]))
-          || (
-            isOwner(driverId)
-            && (
-              incoming().registrationStatus in ['draft', 'submitted']
-              || (existing().registrationStatus == 'verified' && incoming().registrationStatus == 'verified')
-            )
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'fullName', 'phone', 'city', 'vehicleType', 'vehicleModel',
-              'plateNumber', 'cnicNumber', 'licenseNumber', 'docsCount',
-              'registrationStatus', 'preferredPayment', 'intercityCities',
-              'updatedAt'
-            ])
+      allow get: if isValidId(driverId) && (isOwner(driverId) || isAdmin() || isSignedIn());
+      allow list: if isAdmin() || isSignedIn();
+      allow create: if isValidId(driverId) && (
+        (isAdmin() && hasValidAdminTimestamps(incoming()))
+        || (
+          isOwner(driverId)
+          && isValidDriverProfile(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().registrationStatus in ['draft', 'submitted']
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+        )
+      );
+      allow update: if isValidId(driverId) && (
+        (isAdmin() && hasValidAdminTimestamps(incoming()))
+        || (
+          isVerifiedUser()
+          && isValidDriverProfile(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isOwner(driverId)
+          && (
+            incoming().registrationStatus in ['draft', 'submitted']
+            || (existing().registrationStatus == 'verified' && incoming().registrationStatus == 'verified')
+            || (existing().registrationStatus == 'rejected' && incoming().registrationStatus in ['rejected', 'submitted'])
           )
-        );
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'phone', 'email', 'city', 'vehicleType', 'vehicleModel',
+            'approvedVehicleId', 'vehicleMake', 'vehicleOrigin',
+            'plateNumber', 'cnicNumber', 'licenseNumber', 'docsCount',
+            'hasPhoto', 'hasCnicFront', 'hasCnicBack',
+            'hasLicenseFront', 'hasLicenseBack', 'hasVehiclePhotoFront', 'hasVehiclePhotoSide', 'hasVehicleDocument',
+            'cnicFrontDocId', 'cnicBackDocId', 'livePhotoDocId',
+            'registrationStatus', 'rejectionReason', 'preferredPayment', 'intercityCities',
+            'updatedAt'
+          ])
+        )
+      );
       allow delete: if isValidId(driverId) && isAdmin();
     }
 
@@ -574,8 +849,9 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
-            'status', 'fullName', 'phone', 'email', 'cnicNumber',
-            'hasPhoto', 'hasCnicFront', 'hasCnicBack', 'updatedAt'
+            'status', 'rejectionReason', 'fullName', 'phone', 'email', 'cnicNumber',
+            'hasPhoto', 'hasCnicFront', 'hasCnicBack',
+            'cnicFrontDocId', 'cnicBackDocId', 'livePhotoDocId', 'updatedAt'
           ]))
           || (
             isOwner(customerId)
@@ -583,7 +859,9 @@ service cloud.firestore {
             && existing().status != 'verified'
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'fullName', 'phone', 'email', 'cnicNumber',
-              'hasPhoto', 'hasCnicFront', 'hasCnicBack', 'status', 'updatedAt'
+              'hasPhoto', 'hasCnicFront', 'hasCnicBack',
+              'cnicFrontDocId', 'cnicBackDocId', 'livePhotoDocId',
+              'status', 'rejectionReason', 'updatedAt'
             ])
           )
         );
@@ -758,45 +1036,64 @@ service cloud.firestore {
 
     // 10. Fare Rules (/fareRules/{ruleId})
     match /fareRules/{ruleId} {
-      allow get: if isValidId(ruleId) && isVerifiedUser();
-      allow list: if isVerifiedUser();
+      allow get: if isValidId(ruleId);
+      allow list: if isSignedIn();
       allow create, update: if isValidId(ruleId)
         && isAdmin()
-        && isValidFareRule(incoming())
-        && incoming().updatedAt == request.time;
+        && hasValidAdminTimestamps(incoming());
       allow delete: if isValidId(ruleId) && isAdmin();
     }
 
     // 11. Ride Types (/rideTypes/{typeId})
     match /rideTypes/{typeId} {
-      allow get: if isValidId(typeId) && isVerifiedUser();
-      allow list: if isVerifiedUser();
+      allow get: if isValidId(typeId);
+      allow list: if isSignedIn();
       allow create, update: if isValidId(typeId)
         && isAdmin()
-        && isValidRideType(incoming())
-        && incoming().updatedAt == request.time;
+        && hasValidAdminTimestamps(incoming());
       allow delete: if isValidId(typeId) && isAdmin();
     }
 
     // 12. Promotional Campaigns (/campaigns/{campaignId})
     match /campaigns/{campaignId} {
-      allow get: if isValidId(campaignId) && isVerifiedUser();
-      allow list: if isVerifiedUser();
+      allow get: if isValidId(campaignId) && isSignedIn();
+      allow list: if isSignedIn();
       allow create, update: if isValidId(campaignId)
         && isAdmin()
-        && isValidCampaign(incoming())
-        && incoming().updatedAt == request.time;
+        && hasValidAdminTimestamps(incoming());
       allow delete: if isValidId(campaignId) && isAdmin();
     }
 
     // 13. Payment Methods (/paymentMethods/{methodId})
+    // Sensitive bank-method docs (including pm-1798533870854 with full IBAN/accountNumber/accountTitle)
+    // are readable ONLY by verified Admins, registered Drivers, and registered Customers (for wallet top-up).
+    // Public/unauthenticated users and unregistered accounts are denied.
+    // Admin writes are restricted strictly to providerKey in {easypaisa, jazzcash, meezan} (or ride cash id == 'cash').
     match /paymentMethods/{methodId} {
-      allow get: if isValidId(methodId) && isVerifiedUser();
-      allow list: if isVerifiedUser();
+      allow get: if isValidId(methodId) && (
+        isAuthorizedWalletUser()
+        || (isSignedIn() && !isSensitivePaymentMethod(existing(), methodId))
+      );
+      allow list: if isAuthorizedWalletUser();
       allow create, update: if isValidId(methodId)
         && isAdmin()
-        && isValidPaymentMethodRecord(incoming())
-        && incoming().updatedAt == request.time;
+        && hasValidAdminTimestamps(incoming())
+        && (
+          (methodId == 'cash' && (!incoming().keys().hasAny(['providerKey']) || incoming().providerKey == 'cash'))
+          || (incoming().keys().hasAny(['providerKey']) && incoming().providerKey in ['easypaisa', 'jazzcash', 'meezan'])
+        );
+      allow delete: if isValidId(methodId) && isAdmin();
+    }
+
+    // 13b. Public-Safe Passenger Payment Method Projection (/publicPaymentMethods/{methodId})
+    // Explicitly forbids iban, accountNumber, accountTitle, branch, and branchCode.
+    match /publicPaymentMethods/{methodId} {
+      allow get: if isValidId(methodId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(methodId)
+        && isAdmin()
+        && isValidPublicPaymentMethod(incoming())
+        && hasValidAdminTimestamps(incoming());
       allow delete: if isValidId(methodId) && isAdmin();
     }
 
@@ -804,12 +1101,42 @@ service cloud.firestore {
     match /walletTransactions/{txId} {
       allow get: if isValidId(txId) && (isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid));
       allow list: if isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid);
-      allow create: if isValidId(txId)
-        && isVerifiedUser()
+      allow create: if isValidId(txId) && (
+        (isAdmin() && hasValidAdminTimestamps(incoming()))
+        || (
+          isVerifiedUser()
+          && isValidWalletTransaction(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && (
+            incoming().type != 'topup_request'
+            || (
+              incoming().keys().hasAny(['status'])
+              && incoming().status == 'pending_verification'
+              && incoming().amount > 0
+              && incoming().keys().hasAny(['paymentMethod'])
+              && incoming().paymentMethod in ['easypaisa', 'jazzcash', 'bank']
+              && (
+                incoming().paymentMethod != 'bank'
+                || (
+                  incoming().keys().hasAny(['receiptId'])
+                  && incoming().receiptId.matches('^rcpt_[a-zA-Z0-9_\\-]{4,80}$')
+                )
+              )
+            )
+          )
+          && (
+            !(incoming().type in ['commission', 'tax'])
+            || incoming().amount <= 0
+          )
+        )
+      );
+      allow update: if isValidId(txId)
+        && isAdmin()
         && isValidWalletTransaction(incoming())
-        && incoming().ownerId == request.auth.uid
-        && incoming().createdAt == request.time;
-      allow update: if false;
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && hasValidAdminTimestamps(incoming());
       allow delete: if isValidId(txId) && isAdmin();
     }
 
@@ -824,6 +1151,148 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isValidId(entryId) && isAdmin();
+    }
+
+    // 16. Shared Admin Collection: Passengers (/passengers/{passengerId})
+    match /passengers/{passengerId} {
+      allow get: if isValidId(passengerId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(passengerId)
+        && isAdmin()
+        && hasValidAdminTimestamps(incoming());
+      allow delete: if isValidId(passengerId) && isAdmin();
+    }
+
+    // 17. Shared Admin Collection: Notifications (/notifications/{notificationId})
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(notificationId)
+        && isAdmin()
+        && hasValidAdminTimestamps(incoming());
+      allow delete: if isValidId(notificationId) && isAdmin();
+    }
+
+    // 18. Shared Admin Collection: Audit Logs (/auditLogs/{logId})
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(logId)
+        && isAdmin()
+        && hasValidAdminTimestamps(incoming());
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    // 19. Shared Admin & In-App Support Tickets (/supportTickets/{ticketId})
+    match /supportTickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (
+        isAdmin()
+        || (isVerifiedUser() && existing().ownerId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid);
+      allow create: if isValidId(ticketId) && (
+        (isAdmin() && hasValidAdminTimestamps(incoming()))
+        || (
+          isVerifiedUser()
+          && isValidSupportTicket(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().status == 'open'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+        )
+      );
+      allow update: if isValidId(ticketId) && (
+        (
+          isAdmin()
+          && isValidSupportTicket(incoming())
+          && incoming().updatedAt == request.time
+        )
+        || (
+          isVerifiedUser()
+          && isValidSupportTicket(incoming())
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'userName', 'userRole', 'userEmail', 'topic',
+            'lastMessage', 'status', 'messages', 'updatedAt'
+          ])
+        )
+      );
+      allow delete: if isValidId(ticketId) && isAdmin();
+    }
+
+    // 20. Restricted Driver Top-Up Bank Transfer Config (/bankConfig/driverTopUpBank)
+    // Sensitive full IBAN is NEVER readable by unauthenticated users or passengers without a driver profile.
+    match /bankConfig/{configId} {
+      allow get: if isValidId(configId)
+        && configId == 'driverTopUpBank'
+        && (isAdmin() || isRegisteredDriver());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(configId)
+        && configId == 'driverTopUpBank'
+        && isAdmin()
+        && isValidBankConfig(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(configId)
+        && configId == 'driverTopUpBank'
+        && isAdmin();
+    }
+
+    // 21. Wallet Bank-Transfer Receipts stored in Firestore (/walletReceipts/{receiptId})
+    // Starter-tier compatible (no Firebase Storage required).
+    // - Create: owning verified registered driver or customer only, immutable payload capped safely under 1 MiB.
+    // - Get: owning registered driver/customer or Admin only.
+    // - List: Admin only (drivers, customers, passengers, and public denied).
+    // - Update: never. Delete: Admin only (for cleanup).
+    match /walletReceipts/{receiptId} {
+      allow get: if isValidId(receiptId) && (
+        isAdmin()
+        || ((isRegisteredDriver() || isRegisteredCustomer()) && existing().driverId == request.auth.uid)
+      );
+      allow list: if isAdmin();
+      allow create: if isValidId(receiptId)
+        && receiptId.matches('^rcpt_[a-zA-Z0-9_\\-]{4,80}$')
+        && (isRegisteredDriver() || isRegisteredCustomer())
+        && isValidWalletReceipt(incoming())
+        && incoming().driverId == request.auth.uid
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(receiptId) && isAdmin();
+    }
+
+    // 22. Restricted Identity Documents stored in Firestore (/identityDocuments/{uid}_{docType})
+    // Starter-tier compatible (no Firebase Storage required).
+    // - Doc ID strictly pinned to `{auth.uid}_{cnicFront|cnicBack|livePhoto}`.
+    // - Get: owning verified user or Admin only.
+    // - List: Admin only (never browsable by other users, drivers, or public).
+    // - Create/Update: owning verified user only, capped safely under 1 MiB.
+    // - Delete: Admin only.
+    match /identityDocuments/{docId} {
+      allow get: if isValidId(docId) && (
+        isAdmin()
+        || (isVerifiedUser() && existing().ownerId == request.auth.uid)
+      );
+      allow list: if isAdmin();
+      allow create: if isValidId(docId)
+        && isVerifiedUser()
+        && isValidIdentityDocument(incoming())
+        && incoming().ownerId == request.auth.uid
+        && docId == request.auth.uid + '_' + incoming().docType
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(docId)
+        && isVerifiedUser()
+        && isValidIdentityDocument(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && docId == request.auth.uid + '_' + incoming().docType
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(docId) && isAdmin();
     }
   }
 }

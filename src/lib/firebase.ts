@@ -10,12 +10,14 @@ import {
   getDocFromServer,
   getFirestore, addDoc, collection, serverTimestamp,
 } from 'firebase/firestore';
+import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 
 // CRITICAL: pass explicit firestoreDatabaseId (never rely on default)
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const storage = getStorage(app);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider(); export type OtpChannel = 'whatsapp' | 'sms'; export function normalizePkPhone(phone: string): string { const d = phone.replace(/[^0-9]/g, ''); if (d.startsWith('92')) return '+' + d; if (d.startsWith('0')) return '+92' + d.slice(1); return '+92' + d; } let smsVerifier: RecaptchaVerifier | null = null; export async function sendSmsOtp(phone: string, containerId: string): Promise<ConfirmationResult> { const e164 = normalizePkPhone(phone); if (!smsVerifier) smsVerifier = new RecaptchaVerifier(auth, containerId, { size: 'invisible' }); return signInWithPhoneNumber(auth, e164, smsVerifier); } export async function verifySmsOtp(confirmation: ConfirmationResult, code: string) { return confirmation.confirm(code); } export async function sendWhatsAppOtp(phone: string): Promise<string> { const e164 = normalizePkPhone(phone); const ref = await addDoc(collection(db, 'otpRequests'), { phone: e164, channel: 'whatsapp', status: 'pending', purpose: 'login', createdAt: serverTimestamp() }); return ref.id; } export async function sendOtpWithFallback(phone: string, preferred: OtpChannel, containerId: string): Promise<{ channel: OtpChannel; confirmation?: ConfirmationResult; requestId?: string }> { const order: OtpChannel[] = preferred === 'whatsapp' ? ['whatsapp', 'sms'] : ['sms', 'whatsapp']; let lastError: unknown = null; for (const channel of order) { try { if (channel === 'sms') return { channel, confirmation: await sendSmsOtp(phone, containerId) }; return { channel, requestId: await sendWhatsAppOtp(phone) }; } catch (err) { lastError = err; } } throw lastError; }
 

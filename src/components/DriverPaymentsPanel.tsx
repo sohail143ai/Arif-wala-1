@@ -60,7 +60,7 @@ export const DRIVER_PAYMENT_OPTIONS: Array<{
   },
   {
     id: 'bank',
-    label: 'Bank',
+    label: 'Meezan Bank',
     shortDesc: 'IBAN / Account',
     accentBg: 'bg-sky-50',
     accentText: 'text-sky-700',
@@ -68,19 +68,7 @@ export const DRIVER_PAYMENT_OPTIONS: Array<{
   },
 ];
 
-const PAKISTAN_BANKS = [
-  'Meezan Bank',
-  'HBL (Habib Bank)',
-  'UBL (United Bank)',
-  'MCB Bank',
-  'Allied Bank (ABL)',
-  'Bank Alfalah',
-  'NBP (National Bank)',
-  'Faysal Bank',
-  'Askari Bank',
-  'Bank of Punjab (BOP)',
-  'Other Bank',
-];
+const PAKISTAN_BANKS = ['Meezan Bank'];
 
 export function formatDriverPaymentLabel(method: PaymentMethod): string {
   switch (method) {
@@ -390,11 +378,11 @@ export function DriverPaymentsPanel({
               </div>
               <div className="space-y-2.5">
                 <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600">Select Bank</span>
+                  <span className="text-[11px] font-semibold text-slate-600">Bank</span>
                   <select
-                    value={draft.bankName}
-                    onChange={(e) =>
-                      setDraft((prev) => ({ ...prev, bankName: e.target.value }))
+                    value="Meezan Bank"
+                    onChange={() =>
+                      setDraft((prev) => ({ ...prev, bankName: 'Meezan Bank' }))
                     }
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-slate-900"
                   >

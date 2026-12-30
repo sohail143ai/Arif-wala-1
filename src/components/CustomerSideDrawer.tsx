@@ -27,6 +27,9 @@ import { AppSection, CustomerProfile, PaymentMethod } from '../types/ride';
 import { formatINR } from '../utils/fare';
 import { AccountScreenTab } from './CustomerAccountScreens';
 import { PWAInstallButton } from './PWAInstallButton';
+import { VehicleImage } from './VehicleImage';
+import { getCategoryVehicleDisplay } from '../utils/vehicleImages';
+import { EffectiveRideCategory } from '../utils/adminFareEngine';
 
 export type CustomerRideTier = 'economy' | 'comfort' | 'premium';
 
@@ -53,6 +56,8 @@ interface CustomerSideDrawerProps {
   authEmail?: string | null;
   onSignOut?: () => void;
   onNotify: (msg: string) => void;
+  effectiveCategories?: EffectiveRideCategory[];
+  onOpenSupport?: () => void;
 }
 
 export function CustomerSideDrawer({
@@ -78,6 +83,8 @@ export function CustomerSideDrawer({
   authEmail,
   onSignOut,
   onNotify,
+  effectiveCategories = [],
+  onOpenSupport,
 }: CustomerSideDrawerProps) {
   const [safetyOpen, setSafetyOpen] = useState(false);
   const [tierOpen, setTierOpen] = useState(false);
@@ -149,11 +156,16 @@ export function CustomerSideDrawer({
     },
     {
       id: 'support',
-      label: 'Support',
+      label: 'Message Support',
+      meta: 'In-app chat',
       Icon: Headphones,
       active: false,
       onClick: () => {
-        onOpenAccountTab('help');
+        if (onOpenSupport) {
+          onOpenSupport();
+        } else {
+          onOpenAccountTab('help');
+        }
         onClose();
       },
     },
@@ -481,72 +493,113 @@ export function CustomerSideDrawer({
             )}
 
             {/* Ride Tier Selector: Economy Ride, Comfort Ride, Premium Ride */}
-            <div className="pt-1">
-              <button
-                type="button"
-                onClick={() => setTierOpen((v) => !v)}
-                aria-expanded={tierOpen}
-                className="flex min-h-[50px] w-full items-center justify-between gap-3 rounded-xl px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
-              >
-                <span className="flex items-center gap-3 whitespace-nowrap">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
-                    <Car className="h-4.5 w-4.5" />
-                  </span>
-                  <span>Ride Class</span>
-                </span>
-                <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-                  <span className="whitespace-nowrap">
-                    {activeTierLabel.replace(' Ride', '')}
-                  </span>
-                  <ChevronDown
-                    className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
-                      tierOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                </span>
-              </button>
-
-              {tierOpen && (
-                <div className="mt-1.5 ml-3 mr-1 space-y-1.5 border-l border-slate-200 pl-3">
-                  {rideTiers.map((tier) => {
-                    const selected = rideTier === tier.id;
-                    return (
-                      <button
-                        key={tier.id}
-                        type="button"
-                        onClick={() => {
-                          onChangeRideTier(tier.id);
-                          onNotify(`${tier.label} selected`);
-                        }}
-                        className={`flex min-h-[46px] w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer ${
-                          selected
-                            ? 'border-slate-900 bg-slate-900 text-white'
-                            : 'border-slate-200 bg-white text-slate-800 hover:border-slate-900'
+            {(() => {
+              const activeKey = rideTier === 'premium' ? 'business' : rideTier;
+              const activeCat = effectiveCategories.find((c) => c.key === activeKey);
+              return (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setTierOpen((v) => !v)}
+                    aria-expanded={tierOpen}
+                    className="flex min-h-[50px] w-full items-center justify-between gap-3 rounded-xl px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-3 whitespace-nowrap">
+                      <VehicleImage
+                        categoryKey={activeKey}
+                        vehicleId={rideTier === 'economy' ? 'mini' : 'sedan'}
+                        label={activeCat?.nameEn}
+                        imageKey={activeCat?.imageKey}
+                        approvedVehicleId={activeCat?.approvedVehicleId}
+                        vehicleMake={activeCat?.vehicleMake}
+                        vehicleModel={activeCat?.vehicleModel}
+                        vehicleImage={activeCat?.vehicleImage}
+                        className="h-9 w-12 shrink-0 rounded-lg border border-slate-200 bg-[#161920]"
+                      />
+                      <span>Ride Class</span>
+                    </span>
+                    <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                      <span className="whitespace-nowrap">
+                        {activeTierLabel.replace(' Ride', '')}
+                      </span>
+                      <ChevronDown
+                        className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
+                          tierOpen ? 'rotate-180' : ''
                         }`}
-                      >
-                        <span className="min-w-0">
-                          <span className="block text-xs font-bold leading-tight">
-                            {tier.label}
-                          </span>
-                          <span
-                            className={`mt-0.5 block text-[10px] leading-tight ${
-                              selected ? 'text-slate-300' : 'text-slate-500'
+                      />
+                    </span>
+                  </button>
+
+                  {tierOpen && (
+                    <div className="mt-1.5 ml-3 mr-1 space-y-1.5 border-l border-slate-200 pl-3">
+                      {rideTiers.map((tier) => {
+                        const selected = rideTier === tier.id;
+                        const mappedCategory = tier.id === 'premium' ? 'business' : tier.id;
+                        const mappedVehicleId = tier.id === 'economy' ? 'mini' : 'sedan';
+                        const cat = effectiveCategories.find((c) => c.key === mappedCategory);
+                        const display = getCategoryVehicleDisplay({
+                          categoryKey: mappedCategory,
+                          vehicleId: mappedVehicleId,
+                          label: cat?.nameEn || tier.label,
+                          imageKey: cat?.imageKey,
+                          approvedVehicleId: cat?.approvedVehicleId,
+                          vehicleMake: cat?.vehicleMake,
+                          vehicleModel: cat?.vehicleModel,
+                          vehicleImage: cat?.vehicleImage,
+                        });
+                        return (
+                          <button
+                            key={tier.id}
+                            type="button"
+                            onClick={() => {
+                              onChangeRideTier(tier.id);
+                              onNotify(`${tier.label} selected`);
+                            }}
+                            className={`flex min-h-[46px] w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                              selected
+                                ? 'border-slate-900 bg-slate-900 text-white'
+                                : 'border-slate-200 bg-white text-slate-800 hover:border-slate-900'
                             }`}
                           >
-                            {tier.subtitle}
-                          </span>
-                        </span>
-                        {selected && (
-                          <span className="shrink-0 text-[11px] font-bold text-[#A7F432]">
-                            Active
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
+                            <span className="flex min-w-0 items-center gap-2.5">
+                              <VehicleImage
+                                categoryKey={mappedCategory}
+                                vehicleId={mappedVehicleId}
+                                label={cat?.nameEn || tier.label}
+                                imageKey={cat?.imageKey}
+                                approvedVehicleId={cat?.approvedVehicleId}
+                                vehicleMake={cat?.vehicleMake}
+                                vehicleModel={cat?.vehicleModel}
+                                vehicleImage={cat?.vehicleImage}
+                                alt={display.alt}
+                                className="h-9 w-12 shrink-0 rounded-lg border border-slate-200 bg-[#161920]"
+                              />
+                              <span className="min-w-0">
+                                <span className="block text-xs font-bold leading-tight">
+                                  {tier.label}
+                                </span>
+                                <span
+                                  className={`mt-0.5 block truncate text-[10px] leading-tight ${
+                                    selected ? 'text-slate-300' : 'text-slate-500'
+                                  }`}
+                                >
+                                  {display.isCustomAdminVehicle ? display.vehicleName : tier.subtitle}
+                                </span>
+                              </span>
+                            </span>
+                            {selected && (
+                              <span className="shrink-0 text-[11px] font-bold text-[#A7F432]">
+                                Active
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              );
+            })()}
 
             {/* SOS / Emergency SMS Button inside Side Menu */}
             <div className="pt-1">
@@ -569,7 +622,7 @@ export function CustomerSideDrawer({
                 />
               </button>
 
-              <SafetyPanel open={safetyOpen} onClose={() => setSafetyOpen(false)} onNotify={onNotify} role="Customer" />{false && (
+              <SafetyPanel open={safetyOpen} onClose={() => setSafetyOpen(false)} onNotify={onNotify} role="Customer" onOpenSupport={onOpenSupport} />{false && (
                 <div className="mt-1.5 ml-3 mr-1 space-y-1.5 border-l border-red-200 pl-3">
                   {emergencyServices.map(({ id, label, number, Icon, colorClass, href }) => (
                     <a

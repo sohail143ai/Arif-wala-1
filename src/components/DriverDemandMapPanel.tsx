@@ -4,13 +4,9 @@ import 'leaflet/dist/leaflet.css';
 import {
   Check,
   Info,
-  LocateFixed,
-  MapPin,
   Minus,
-  Phone,
   Plus,
   Radio,
-  RefreshCw,
   X,
   Zap,
 } from 'lucide-react';
@@ -27,6 +23,7 @@ interface DriverDemandMapPanelProps {
   onRefreshRequests: () => void;
   userLocation?: { lat: number; lng: number } | null;
   onNotify: (msg: string) => void;
+  hideOfflineAlert?: boolean;
 }
 
 // Center around Bola Duba / Pakpattan / Arifwala district shown in screenshot
@@ -46,14 +43,10 @@ const SCREENSHOT_LOCALITIES = [
 
 export function DriverDemandMapPanel({
   isOnline,
-  onToggleOnline,
-  cityName,
   requests,
   onClaimFare,
-  onDeclineRequest,
-  onRefreshRequests,
   userLocation,
-  onNotify,
+  hideOfflineAlert = false,
 }: DriverDemandMapPanelProps) {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -63,7 +56,6 @@ export function DriverDemandMapPanel({
 
   const [showDemandInfo, setShowDemandInfo] = useState(false);
   const [selectedRequest, setSelectedRequest] = useState<DriverRequestItem | null>(null);
-  const [counterFare, setCounterFare] = useState<number>(0);
 
   const effectiveCenter = useMemo(() => {
     return userLocation ?? DEFAULT_MAP_CENTER;
@@ -297,7 +289,6 @@ export function DriverDemandMapPanel({
 
       marker.on('click', () => {
         setSelectedRequest(req);
-        setCounterFare(req.offeredFare);
       });
 
       marker.addTo(group);
@@ -313,17 +304,6 @@ export function DriverDemandMapPanel({
     mapRef.current?.zoomOut();
   };
 
-  const handleLocateCenter = () => {
-    if (mapRef.current) {
-      mapRef.current.setView(
-        [effectiveCenter.lat, effectiveCenter.lng],
-        DEFAULT_MAP_ZOOM,
-        { animate: true }
-      );
-      onNotify('Driver location: Bola Duba (Arifwala / Pakpattan)');
-    }
-  };
-
   return (
     <div className="relative isolate h-full w-full flex-1 overflow-hidden bg-[#161816] text-white">
       {/* Interactive Fullscreen Leaflet Map Container */}
@@ -335,7 +315,7 @@ export function DriverDemandMapPanel({
       />
 
       {/* Floating Status / Offline Alert when driver is offline */}
-      {!isOnline && (
+      {!isOnline && !hideOfflineAlert && (
         <div className="pointer-events-none absolute top-3 inset-x-3 z-[1000] flex justify-center">
           <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-neutral-700 bg-neutral-900/95 px-3.5 py-2 text-xs font-semibold text-neutral-200 shadow-xl backdrop-blur-md">
             <Radio className="h-4 w-4 shrink-0 text-amber-400" />
@@ -344,7 +324,7 @@ export function DriverDemandMapPanel({
         </div>
       )}
 
-      {/* Floating Right Map Controls (Zoom In, Zoom Out, Re-Center Target) matching Screenshot */}
+      {/* Floating Right Map Controls (Zoom In, Zoom Out) */}
       <div className="pointer-events-none absolute right-4 bottom-20 z-[1000] flex flex-col items-center gap-2.5">
         {/* Zoom In (+) */}
         <button
@@ -364,16 +344,6 @@ export function DriverDemandMapPanel({
           className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full border border-neutral-700/80 bg-[#1E201E]/90 text-white shadow-xl backdrop-blur-md transition-colors hover:bg-neutral-800 active:scale-95 cursor-pointer"
         >
           <Minus className="h-5 w-5" strokeWidth={2.4} />
-        </button>
-
-        {/* Locate / Center (Crosshair target) */}
-        <button
-          type="button"
-          onClick={handleLocateCenter}
-          aria-label="Center map on driver location"
-          className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full border border-neutral-700/80 bg-[#1E201E]/90 text-white shadow-xl backdrop-blur-md transition-colors hover:bg-neutral-800 active:scale-95 cursor-pointer"
-        >
-          <LocateFixed className="h-5 w-5" strokeWidth={2.2} />
         </button>
       </div>
 
@@ -467,7 +437,6 @@ export function DriverDemandMapPanel({
                 onClick={() => {
                   onClaimFare(selectedRequest.id, selectedRequest.offeredFare);
                   setSelectedRequest(null);
-                  onNotify(`Offer submitted for ${formatINR(selectedRequest.offeredFare)}!`);
                 }}
                 className="flex items-center gap-1.5 rounded-xl bg-[#CCFF00] px-4 py-2 font-display text-xs font-extrabold text-slate-950 transition-colors hover:bg-[#B6FF1A] active:scale-95 cursor-pointer shadow-md"
               >

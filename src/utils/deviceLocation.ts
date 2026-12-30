@@ -1,5 +1,48 @@
 import { CityConfig, CityId, DeviceLocationInfo } from '../types/ride';
+import { PAKISTAN_LOCATIONS, PakistanLocationEntry } from '../data/pakistanLocations';
 import { haversineDistanceKm } from './fare';
+
+export function isInPakistanBounds(lat?: number | null, lng?: number | null): boolean {
+  if (typeof lat !== 'number' || typeof lng !== 'number') return false;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  return lat >= 23.5 && lat <= 37.3 && lng >= 60.8 && lng <= 77.9;
+}
+
+export function resolveNearestPakistanLocation(
+  lat: number,
+  lng: number
+): { entry: PakistanLocationEntry; distanceKm: number } {
+  let best = PAKISTAN_LOCATIONS[0];
+  let bestDist = Infinity;
+  for (const entry of PAKISTAN_LOCATIONS) {
+    const d = haversineDistanceKm({ lat, lng }, { lat: entry.lat, lng: entry.lng });
+    if (d < bestDist) {
+      bestDist = d;
+      best = entry;
+    }
+  }
+  return { entry: best, distanceKm: bestDist };
+}
+
+export function sanitizeLocationLabel(
+  rawLabel: string | undefined | null,
+  coords?: { lat?: number | null; lng?: number | null }
+): string {
+  const cleaned = (rawLabel ?? '')
+    .replace(/\bSuba\s*,?\s*/gi, '')
+    .replace(/\s*,\s*,+/g, ', ')
+    .replace(/^,\s*|\s*,$/g, '')
+    .trim();
+
+  const inPk = isInPakistanBounds(coords?.lat, coords?.lng);
+  if (inPk && (/new\s*york/i.test(cleaned) || !cleaned)) {
+    return resolveNearestPakistanLocation(coords!.lat!, coords!.lng!).entry.name;
+  }
+  if (!cleaned && inPk && coords?.lat != null && coords?.lng != null) {
+    return resolveNearestPakistanLocation(coords.lat, coords.lng).entry.name;
+  }
+  return cleaned;
+}
 
 interface IpLookupResult {
   lat: number;
@@ -187,7 +230,14 @@ export function findNearestCity(
 }
 
 export function formatDevicePlaceLabel(info: DeviceLocationInfo): string {
-  const parts = [info.city, info.country].filter(Boolean);
+  const inPk = isInPakistanBounds(info.lat, info.lng);
+  const safeCity = sanitizeLocationLabel(info.city, { lat: info.lat, lng: info.lng });
+  const safeCountry = inPk ? 'Pakistan' : sanitizeLocationLabel(info.country);
+  if (inPk) {
+    const cityName = safeCity || resolveNearestPakistanLocation(info.lat, info.lng).entry.name;
+    return `${cityName}, Pakistan`;
+  }
+  const parts = [safeCity, safeCountry].filter(Boolean);
   if (parts.length > 0) return parts.join(', ');
   return `${info.lat.toFixed(4)}° N, ${info.lng.toFixed(4)}° E`;
 }
@@ -199,7 +249,7 @@ const reverseCache = new Map<
 
 /**
  * Resolves exact street / mohalla / city name for live GPS coordinates
- * using OpenStreetMap Nominatim (cached by ~110m grid).
+ * using OpenStreetMap Nominatim (cached by ~110m grid) with clean Punjab fallback.
  */
 export async function reverseGeocodeDeviceCoords(
   lat: number,
@@ -237,28 +287,56 @@ export async function reverseGeocodeDeviceCoords(
     };
   } | null;
 
-  if (!data) return null;
+  const inPk = isInPakistanBounds(lat, lng);
+  const nearestPk = inPk ? resolveNearestPakistanLocation(lat, lng) : null;
+
+  if (!data) {
+    if (nearestPk) {
+      const fallback = {
+        area: nearestPk.entry.name,
+        city: nearestPk.entry.name,
+        region: nearestPk.entry.province || 'Punjab',
+        country: 'Pakistan',
+        countryCode: 'PK',
+      };
+      reverseCache.set(cacheKey, fallback);
+      return fallback;
+    }
+    return null;
+  }
+
   const addr = data.address ?? {};
-  const locality =
+  const rawLocality =
     addr.neighbourhood ||
     addr.suburb ||
     addr.road ||
     addr.village ||
     data.name ||
     undefined;
-  const city =
+  const rawCity =
     addr.city ||
     addr.town ||
     addr.village ||
     addr.state_district ||
     addr.county ||
-    undefined;
-  const region = addr.state || undefined;
-  const country = addr.country || undefined;
-  const countryCode = addr.country_code ? addr.country_code.toUpperCase() : undefined;
+    (nearestPk ? nearestPk.entry.name : undefined);
+  const city = sanitizeLocationLabel(rawCity, { lat, lng }) || nearestPk?.entry.name;
+  const locality = sanitizeLocationLabel(rawLocality, { lat, lng });
+  const region =
+    sanitizeLocationLabel(addr.state, { lat, lng }) ||
+    (nearestPk ? nearestPk.entry.province || 'Punjab' : undefined);
+  const country = inPk ? 'Pakistan' : sanitizeLocationLabel(addr.country) || undefined;
+  const countryCode = inPk
+    ? 'PK'
+    : addr.country_code
+    ? addr.country_code.toUpperCase()
+    : undefined;
 
   const result = {
-    area: locality && locality !== city ? `${locality}${city ? `, ${city}` : ''}` : city,
+    area:
+      locality && city && locality.toLowerCase() !== city.toLowerCase()
+        ? `${locality}, ${city}`
+        : city || locality || nearestPk?.entry.name,
     city,
     region,
     country,

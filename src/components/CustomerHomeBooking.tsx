@@ -2,19 +2,15 @@ import { ReactNode, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpDown,
-  Bike,
-  Car,
   Check,
   ChevronRight,
   LocateFixed,
   MapPin,
   Minus,
-  Navigation,
   Plus,
   Search,
   SlidersHorizontal,
   Sparkles,
-  Truck,
   Users,
   X,
 } from 'lucide-react';
@@ -25,6 +21,7 @@ import {
   CityLocation,
   PaymentMethod,
   PaymentMethodItem,
+  PlatformSettings,
   RideTypeItem,
   SavedPlace,
   VehicleId,
@@ -32,8 +29,19 @@ import {
 } from '../types/ride';
 import { PlaceSearchInput } from './PlaceSearchInput';
 import { formatINR } from '../utils/fare';
+import {
+  AdminFareEstimate,
+  formatFareCurrency,
+  getCategoryFareFloor,
+  getFallbackRideCategory,
+  RideCategoryKey,
+} from '../utils/adminFareEngine';
 import { CARGO_TYPES } from '../data/mockData';
 import { CustomerRideTier } from './CustomerSideDrawer';
+import { VehicleImage } from './VehicleImage';
+import { getCategoryVehicleDisplay } from '../utils/vehicleImages';
+import cityToCityBagsImg from '../assets/images/city_to_city_bags_1798547242080.jpg';
+import courierParcelImg from '../assets/images/courier_parcel_box_1798547240688.jpg';
 
 interface CustomerHomeBookingProps {
   activeSection: AppSection;
@@ -65,6 +73,12 @@ interface CustomerHomeBookingProps {
   rideTypes: RideTypeItem[];
   effectiveVehicleId: VehicleId;
   onSelectVehicleId: (id: VehicleId) => void;
+  selectedCategoryKey?: RideCategoryKey;
+  onSelectCategoryKey?: (key: RideCategoryKey) => void;
+  fareEstimate?: AdminFareEstimate;
+  categoryEstimatedTotals?: Partial<Record<RideCategoryKey, number>>;
+  platformSettings?: PlatformSettings;
+  faresLoading?: boolean;
   offeredFare: number;
   onChangeOfferedFare: (val: number) => void;
   fareStep: number;
@@ -95,89 +109,6 @@ interface CustomerHomeBookingProps {
   onNotify: (msg: string) => void;
 }
 
-function getVehicleIcon(id: VehicleId, className = 'h-4 w-4') {
-  switch (id) {
-    case 'moto':
-      return <Bike className={className} />;
-    case 'freight':
-      return <Truck className={className} />;
-    case 'auto':
-      return <Navigation className={className} />;
-    default:
-      return <Car className={className} />;
-  }
-}
-
-function CityRideVectorSvg() {
-  return (
-    <svg viewBox="0 0 120 90" className="h-24 w-full max-w-[130px]" aria-hidden="true">
-      <rect x="8" y="20" width="22" height="46" rx="3" fill="#2A2E2A" />
-      <rect x="34" y="10" width="26" height="56" rx="3" fill="#242824" />
-      <rect x="64" y="26" width="22" height="40" rx="3" fill="#2A2E2A" />
-      <rect x="4" y="65" width="112" height="4" rx="2" fill="#323732" />
-      <path
-        d="M22 60h74c3.5 0 6-2.5 6-6v-6c0-2.8-1.9-5.2-4.6-5.8l-13.4-2.8-10-12.4c-1.8-2.2-4.5-3.5-7.4-3.5H45c-3.1 0-6 1.5-7.8 4L28 40l-8.5 2.4C16.8 43.2 15 45.6 15 48.5V54c0 3.3 2.7 6 7 6Z"
-        fill="#E2E8F0"
-      />
-      <path
-        d="M44 28h19.5c1.8 0 3.4.8 4.5 2.2l6.8 8.8H35.5l6-8.4c.6-1.6 1.5-2.6 2.5-2.6Z"
-        fill="#0F172A"
-      />
-      <circle cx="35" cy="60" r="8.5" fill="#0F172A" stroke="#B6FF1A" strokeWidth="3" />
-      <circle cx="83" cy="60" r="8.5" fill="#0F172A" stroke="#B6FF1A" strokeWidth="3" />
-      <rect x="94" y="47" width="7" height="3.5" rx="1.5" fill="#B6FF1A" />
-    </svg>
-  );
-}
-
-function MotoAutoVectorSvg() {
-  return (
-    <svg viewBox="0 0 110 56" className="h-12 w-24" aria-hidden="true">
-      <path
-        d="M12 42V22c0-4 3-7 7-7h22c4 0 7 3 8 7l3 10v10H12Z"
-        fill="#B6FF1A"
-      />
-      <rect x="17" y="19" width="12" height="10" rx="2" fill="#161816" />
-      <circle cx="19" cy="44" r="5.5" fill="#0F172A" stroke="#fff" strokeWidth="2" />
-      <circle cx="44" cy="44" r="5.5" fill="#0F172A" stroke="#fff" strokeWidth="2" />
-      <path d="M64 42l8-13h14l8 13" stroke="#E2E8F0" strokeWidth="3.5" strokeLinecap="round" fill="none" />
-      <path d="M72 29l-4-7h-6" stroke="#B6FF1A" strokeWidth="3" strokeLinecap="round" fill="none" />
-      <circle cx="64" cy="44" r="6" fill="#0F172A" stroke="#B6FF1A" strokeWidth="2.5" />
-      <circle cx="94" cy="44" r="6" fill="#0F172A" stroke="#B6FF1A" strokeWidth="2.5" />
-    </svg>
-  );
-}
-
-function CityToCityVectorSvg() {
-  return (
-    <svg viewBox="0 0 110 56" className="h-12 w-24" aria-hidden="true">
-      <rect x="14" y="6" width="3" height="38" rx="1.5" fill="#475569" />
-      <path d="M17 10h22l5 4.5-5 4.5H17V10Z" fill="#B6FF1A" />
-      <path d="M14 21H2l-4 4 4 4h12v-8Z" fill="#22C55E" />
-      <path
-        d="M32 45h48c2.8 0 5-2 5-4.5v-4.2c0-2-1.4-3.7-3.4-4.2l-9-2-6.5-8.1c-1.3-1.6-3.2-2.5-5.3-2.5H45c-2.2 0-4.2 1-5.5 2.8L34 30l-5 1.8c-1.8.6-3 2.3-3 4.2v4.5c0 2.5 2.2 4.5 6 4.5Z"
-        fill="#F8FAFC"
-      />
-      <circle cx="42" cy="45" r="5.5" fill="#0F172A" stroke="#B6FF1A" strokeWidth="2.2" />
-      <circle cx="71" cy="45" r="5.5" fill="#0F172A" stroke="#B6FF1A" strokeWidth="2.2" />
-      <rect x="87" y="23" width="16" height="23" rx="3.5" fill="#FACC15" />
-      <rect x="91" y="18" width="8" height="5" rx="1.5" fill="none" stroke="#FACC15" strokeWidth="2" />
-    </svg>
-  );
-}
-
-function CourierVectorSvg() {
-  return (
-    <svg viewBox="0 0 96 52" className="h-11 w-20" aria-hidden="true">
-      <rect x="14" y="22" width="24" height="22" rx="3" fill="#D6B48C" />
-      <path d="M23 22v8h6v-8" fill="#B68D5E" />
-      <rect x="40" y="12" width="38" height="32" rx="4" fill="#B6FF1A" />
-      <rect x="44" y="18" width="30" height="20" rx="2" fill="#161816" fillOpacity="0.16" />
-      <path d="M48 28h22" stroke="#161816" strokeWidth="2.5" strokeLinecap="round" />
-    </svg>
-  );
-}
-
 function FreightVectorSvg() {
   return (
     <svg viewBox="0 0 110 54" className="h-11 w-24" aria-hidden="true">
@@ -194,7 +125,7 @@ function FreightVectorSvg() {
   );
 }
 
-function BikeVectorSvg() { return (<svg viewBox="0 0 120 64" className="h-12 w-20" fill="none" stroke="#34d399" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" aria-label="Bike"><circle cx="26" cy="48" r="12" fill="#111"/><circle cx="94" cy="48" r="12" fill="#111"/><path d="M26 48 L42 34 Q54 24 68 28 L84 40 M42 34 L52 48 H72 L84 40 M68 28 L78 14 H92 M78 14 L94 48 M30 30 H46 L52 38 M52 38 H68" fill="#064e3b"/></svg>); } function AutoRickshawVectorSvg() { return (<svg viewBox="0 0 120 64" className="h-12 w-20" fill="none" stroke="#34d399" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" aria-label="Auto Rickshaw"><path d="M18 50 L24 26 Q30 10 54 9 H72 Q92 11 94 30 L96 50 H84 L80 34 H44 L38 50 Z" fill="#064e3b"/><path d="M80 34 L96 42 L98 50 M44 34 L30 42 M54 9 V34"/><circle cx="90" cy="40" r="4" fill="#fbbf24"/><circle cx="30" cy="52" r="8" fill="#111"/><circle cx="92" cy="52" r="8" fill="#111"/><circle cx="61" cy="54" r="6" fill="#111"/></svg>); } export function CustomerHomeBooking({
+export function CustomerHomeBooking({
   activeSection,
   onSelectSection,
   city,
@@ -215,6 +146,12 @@ function BikeVectorSvg() { return (<svg viewBox="0 0 120 64" className="h-12 w-2
   rideTypes,
   effectiveVehicleId,
   onSelectVehicleId,
+  selectedCategoryKey,
+  onSelectCategoryKey,
+  fareEstimate,
+  categoryEstimatedTotals,
+  platformSettings,
+  faresLoading = false,
   offeredFare,
   onChangeOfferedFare,
   fareStep,
@@ -252,13 +189,75 @@ function BikeVectorSvg() { return (<svg viewBox="0 0 120 64" className="h-12 w-2
   const hasOrigin = Boolean(pickup.name.trim() && (pickup.lat !== 0 || pickup.lng !== 0));
   const hasDest = Boolean(effectiveDrop.name.trim() && (effectiveDrop.lat !== 0 || effectiveDrop.lng !== 0));
 
-  const cityVehicles = vehicleOptions.filter((v) => v.category === 'city');
-  const activeCampaigns = campaigns.filter((c) => c.active);
-  const enabledPayments = paymentMethods.filter((m) => m.enabled);
+  const cityVehicles = vehicleOptions.filter((v) => v.category === 'city' && v.active !== false);
+  const cityCarVehicles = cityVehicles.filter(
+    (v) => v.adminCategoryKey !== 'bike' && v.adminCategoryKey !== 'auto' && v.id !== 'moto' && v.id !== 'auto'
+  );
+  const economyVehicle = cityVehicles.find((v) => v.adminCategoryKey === 'economy' || v.id === 'mini');
+  const comfortVehicle = cityVehicles.find((v) => v.adminCategoryKey === 'comfort');
+  const businessVehicle = cityVehicles.find((v) => v.adminCategoryKey === 'business');
+  const autoVehicle = cityVehicles.find((v) => v.adminCategoryKey === 'auto' || v.id === 'auto');
+  const bikeVehicle = cityVehicles.find((v) => v.adminCategoryKey === 'bike' || v.id === 'moto');
+  const intercityVehicle = vehicleOptions.find(
+    (v) => (v.adminCategoryKey === 'intercity' || v.category === 'intercity') && v.active !== false
+  );
+  const courierVehicle = vehicleOptions.find(
+    (v) => v.adminCategoryKey === 'courier' && v.active !== false
+  );
+  const freightVehicle = vehicleOptions.find(
+    (v) => (v.adminCategoryKey === 'freight' || v.id === 'freight') && v.active !== false
+  );
 
-  const openCategoryComposer = (targetSection: AppSection, targetVehicle: VehicleId) => {
+  const activeCampaigns = campaigns.filter((c) => c.active);
+  const enabledPayments = paymentMethods.filter((m) => {
+    if (!m.enabled) return false;
+    const id = m.id.trim().toLowerCase();
+    return (
+      id === 'cash' ||
+      id === 'easypaisa' ||
+      id === 'jazzcash' ||
+      id === 'bank' ||
+      id === 'meezan' ||
+      id === 'pm-1798533870854'
+    );
+  });
+  const currency = platformSettings?.currency || 'PKR';
+
+  const openCategoryComposer = (
+    targetSection: AppSection,
+    targetVehicle: VehicleId,
+    targetKey?: RideCategoryKey
+  ) => {
     onSelectSection(targetSection);
-    onSelectVehicleId(targetVehicle); setServicePage(targetSection === 'intercity' ? 'City to City' : targetSection === 'freight' ? ((targetVehicle as string) === 'courier' ? 'Couriers' : 'Freight') : targetVehicle === 'auto' ? 'Auto Rickshaw' : targetVehicle === 'moto' ? 'Bike' : 'City Rides');
+    onSelectVehicleId(targetVehicle);
+    if (targetKey && onSelectCategoryKey) {
+      onSelectCategoryKey(targetKey);
+    }
+    const targetOpt = vehicleOptions.find(
+      (v) => (targetKey && v.adminCategoryKey === targetKey) || v.id === targetVehicle
+    );
+    const fallbackCat = targetKey ? getFallbackRideCategory(targetKey) : undefined;
+    const targetFloor =
+      getCategoryFareFloor(targetOpt) ||
+      getCategoryFareFloor(fallbackCat) ||
+      (targetKey ? categoryEstimatedTotals?.[targetKey] : 0) ||
+      250;
+    if (targetFloor > 0 && offeredFare < targetFloor) {
+      onChangeOfferedFare(targetFloor);
+    }
+    setServicePage(
+      targetSection === 'intercity'
+        ? 'City to City'
+        : targetSection === 'freight'
+        ? targetKey === 'courier'
+          ? 'Couriers'
+          : 'Freight'
+        : targetKey === 'auto' || targetVehicle === 'auto'
+        ? 'Auto Rickshaw'
+        : targetKey === 'bike' || targetVehicle === 'moto'
+        ? 'Bike'
+        : 'City Rides'
+    );
     setComposerOpen(true);
   };
 
@@ -273,9 +272,16 @@ function BikeVectorSvg() { return (<svg viewBox="0 0 120 64" className="h-12 w-2
         {servicePage && (<div className="mx-3.5 mt-3 rounded-3xl bg-emerald-600 p-4 text-white"><button type="button" onClick={() => setServicePage(null)} className="inline-flex min-h-[52px] items-center gap-2 rounded-full bg-white px-6 py-3 text-lg font-black text-emerald-800 shadow-lg active:scale-95">← Back · All services</button><h2 className="mt-2 text-3xl font-black leading-tight">{servicePage}</h2><p className="mt-1 text-sm font-semibold text-emerald-50">{servicePage === 'City Rides' ? 'Sheher ke andar car ride book karein — pickup, drop aur apna fare yahan set karein.' : servicePage === 'Auto Rickshaw' ? 'Auto Rickshaw book karein — sheher ke andar sasti sawari, pickup, drop aur fare yahan set karein.' : servicePage === 'Bike' ? 'Bike ride book karein — tez aur sasti sheher ki sawari, pickup, drop aur fare yahan set karein.' : servicePage === 'City to City' ? 'Ek sheher se doosre sheher ka safar book karein — route, date aur fare yahan set karein.' : servicePage === 'Couriers' ? 'Parcel aur documents bhejein — courier pickup aur drop ki detail yahan dein.' : 'Bhaari samaan aur cargo bhejein — freight booking ki detail yahan dein.'}</p></div>)} {!servicePage && (<> {/* 2-Column 5-Card Bento Grid */}
         <div className="grid grid-cols-2 gap-2.5">
           {/* Left tall card spanning 2 rows: City Rides */}
+          {cityCarVehicles.length > 0 && (
           <button
             type="button"
-            onClick={() => openCategoryComposer('ride', 'mini')}
+            onClick={() =>
+              openCategoryComposer(
+                'ride',
+                cityCarVehicles[0].id,
+                cityCarVehicles[0].adminCategoryKey as RideCategoryKey | undefined
+              )
+            }
             className={`row-span-2 flex flex-col justify-between rounded-2xl border p-3 text-left transition-all cursor-pointer active:scale-[0.98] ${
               activeSection === 'ride' && (effectiveVehicleId === 'mini' || effectiveVehicleId === 'sedan')
                 ? 'border-[#B6FF1A] bg-[#21261E] ring-1 ring-[#B6FF1A]/40'
@@ -296,33 +302,188 @@ function BikeVectorSvg() { return (<svg viewBox="0 0 120 64" className="h-12 w-2
               </span>
             </div>
 
-            <div className="mt-2 flex flex-1 items-end justify-center pt-2">
-              <CityRideVectorSvg />
+            <div className="mt-2 flex flex-1 flex-col justify-end gap-2 pt-2 w-full">
+              {(() => {
+                const heroKey: RideCategoryKey =
+                  selectedCategoryKey === 'business' || selectedCategoryKey === 'comfort'
+                    ? selectedCategoryKey
+                    : 'economy';
+                const heroOpt =
+                  heroKey === 'business'
+                    ? businessVehicle
+                    : heroKey === 'comfort'
+                    ? comfortVehicle
+                    : economyVehicle;
+                const heroDisplay = getCategoryVehicleDisplay({
+                  categoryKey: heroKey,
+                  vehicleId: heroKey === 'economy' ? 'mini' : 'sedan',
+                  label: heroOpt?.name,
+                  imageKey: heroOpt?.imageKey,
+                  approvedVehicleId: heroOpt?.approvedVehicleId,
+                  vehicleMake: heroOpt?.vehicleMake,
+                  vehicleModel: heroOpt?.vehicleModel,
+                  vehicleImage: heroOpt?.vehicleImage,
+                });
+                return (
+                  <VehicleImage
+                    categoryKey={heroKey}
+                    vehicleId={heroKey === 'economy' ? 'mini' : 'sedan'}
+                    label={heroOpt?.name}
+                    imageKey={heroOpt?.imageKey}
+                    approvedVehicleId={heroOpt?.approvedVehicleId}
+                    vehicleMake={heroOpt?.vehicleMake}
+                    vehicleModel={heroOpt?.vehicleModel}
+                    vehicleImage={heroOpt?.vehicleImage}
+                    alt={heroDisplay.alt}
+                    className="h-24 w-full rounded-xl border border-neutral-700/70 bg-[#161920]"
+                  />
+                );
+              })()}
+              <div className="grid grid-cols-3 gap-1 w-full">
+                {(
+                  [
+                    { key: 'economy', id: 'mini', defaultLabel: 'Alto', opt: economyVehicle },
+                    { key: 'comfort', id: 'sedan', defaultLabel: 'Corolla', opt: comfortVehicle },
+                    { key: 'business', id: 'sedan', defaultLabel: 'Civic', opt: businessVehicle },
+                  ] as const
+                ).map((item) => {
+                  const display = getCategoryVehicleDisplay({
+                    categoryKey: item.key,
+                    vehicleId: item.id,
+                    label: item.opt?.name,
+                    imageKey: item.opt?.imageKey,
+                    approvedVehicleId: item.opt?.approvedVehicleId,
+                    vehicleMake: item.opt?.vehicleMake,
+                    vehicleModel: item.opt?.vehicleModel,
+                    vehicleImage: item.opt?.vehicleImage,
+                  });
+                  return (
+                    <div
+                      key={item.key}
+                      className="flex flex-col items-center gap-0.5 rounded-lg bg-[#161920]/90 p-1 border border-neutral-800"
+                    >
+                      <VehicleImage
+                        categoryKey={item.key}
+                        vehicleId={item.id}
+                        label={item.opt?.name}
+                        imageKey={item.opt?.imageKey}
+                        approvedVehicleId={item.opt?.approvedVehicleId}
+                        vehicleMake={item.opt?.vehicleMake}
+                        vehicleModel={item.opt?.vehicleModel}
+                        vehicleImage={item.opt?.vehicleImage}
+                        alt={display.alt}
+                        className="h-6 w-full rounded-md bg-[#161920]"
+                      />
+                      <span className="max-w-full truncate text-[9px] font-bold text-neutral-300 leading-none">
+                        {display.isCustomAdminVehicle ? display.shortName : item.defaultLabel}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </button>
+          )}
 
           {/* Top-right: Auto Rickshaw */}
-          <button
-            type="button"
-            onClick={() => openCategoryComposer('ride', 'auto')}
-            className={`flex flex-col justify-between rounded-2xl border p-3 text-left transition-all cursor-pointer active:scale-[0.98] ${
-              activeSection === 'ride' && (effectiveVehicleId === 'moto' || effectiveVehicleId === 'auto')
-                ? 'border-[#B6FF1A] bg-[#21261E] ring-1 ring-[#B6FF1A]/40'
-                : 'border-neutral-800 bg-[#212421] hover:border-neutral-600'
-            }`}
-          >
-            <div className="font-display text-xs font-extrabold text-white">
-              Auto Rickshaw
-            </div>
-            <div className="mt-1 flex items-end justify-end">
-              <AutoRickshawVectorSvg />
-            </div>
-          </button>
+          {autoVehicle && (() => {
+            const autoDisplay = getCategoryVehicleDisplay({
+              categoryKey: 'auto',
+              vehicleId: 'auto',
+              label: autoVehicle.name || 'Auto Rickshaw',
+              imageKey: autoVehicle.imageKey,
+              approvedVehicleId: autoVehicle.approvedVehicleId,
+              vehicleMake: autoVehicle.vehicleMake,
+              vehicleModel: autoVehicle.vehicleModel,
+              vehicleImage: autoVehicle.vehicleImage,
+            });
+            return (
+              <button
+                type="button"
+                onClick={() => openCategoryComposer('ride', 'auto', 'auto')}
+                className={`flex flex-col justify-between rounded-2xl border p-3 text-left transition-all cursor-pointer active:scale-[0.98] ${
+                  activeSection === 'ride' && (selectedCategoryKey === 'auto' || effectiveVehicleId === 'auto')
+                    ? 'border-[#B6FF1A] bg-[#21261E] ring-1 ring-[#B6FF1A]/40'
+                    : 'border-neutral-800 bg-[#212421] hover:border-neutral-600'
+                }`}
+              >
+                <div>
+                  <div className="font-display text-xs font-extrabold text-white">
+                    {autoVehicle.name || 'Auto Rickshaw'}
+                  </div>
+                  {autoDisplay.isCustomAdminVehicle && (
+                    <div className="mt-0.5 truncate text-[10px] font-semibold text-neutral-400">
+                      {autoDisplay.vehicleName}
+                    </div>
+                  )}
+                </div>
+                <div className="mt-1.5 flex items-end justify-end">
+                  <VehicleImage
+                    categoryKey="auto"
+                    vehicleId="auto"
+                    label={autoVehicle.name || 'Auto Rickshaw'}
+                    imageKey={autoVehicle.imageKey}
+                    approvedVehicleId={autoVehicle.approvedVehicleId}
+                    vehicleMake={autoVehicle.vehicleMake}
+                    vehicleModel={autoVehicle.vehicleModel}
+                    vehicleImage={autoVehicle.vehicleImage}
+                    alt={autoDisplay.alt}
+                    className="h-14 w-20 rounded-xl border border-neutral-700/70 bg-[#161920]"
+                  />
+                </div>
+              </button>
+            );
+          })()}
 
-          {/* Bike */} <button type="button" onClick={() => openCategoryComposer('ride', 'moto')} className="flex flex-col justify-between rounded-2xl border border-neutral-800 bg-[#212421] p-3 text-left cursor-pointer hover:border-neutral-600"><div className="font-display text-xs font-extrabold text-white">Bike</div><div className="mt-0.5 text-[10px] font-semibold text-neutral-400">Tez bike ride</div><div className="mt-1 flex items-end justify-end"><BikeVectorSvg /></div></button> {/* Middle-right: City to City */}
+          {/* Bike */}
+          {bikeVehicle && (() => {
+            const bikeDisplay = getCategoryVehicleDisplay({
+              categoryKey: 'bike',
+              vehicleId: 'moto',
+              label: bikeVehicle.name || 'Bike',
+              imageKey: bikeVehicle.imageKey,
+              approvedVehicleId: bikeVehicle.approvedVehicleId,
+              vehicleMake: bikeVehicle.vehicleMake,
+              vehicleModel: bikeVehicle.vehicleModel,
+              vehicleImage: bikeVehicle.vehicleImage,
+            });
+            return (
+              <button
+                type="button"
+                onClick={() => openCategoryComposer('ride', 'moto', 'bike')}
+                className={`flex flex-col justify-between rounded-2xl border p-3 text-left cursor-pointer ${
+                  activeSection === 'ride' && (selectedCategoryKey === 'bike' || effectiveVehicleId === 'moto')
+                    ? 'border-[#B6FF1A] bg-[#21261E] ring-1 ring-[#B6FF1A]/40'
+                    : 'border-neutral-800 bg-[#212421] hover:border-neutral-600'
+                }`}
+              >
+                <div className="font-display text-xs font-extrabold text-white">{bikeVehicle.name || 'Bike'}</div>
+                <div className="mt-0.5 truncate text-[10px] font-semibold text-neutral-400">
+                  {bikeDisplay.isCustomAdminVehicle ? bikeDisplay.vehicleName : 'Tez bike ride'}
+                </div>
+                <div className="mt-1.5 flex items-end justify-end">
+                  <VehicleImage
+                    categoryKey="bike"
+                    vehicleId="moto"
+                    label={bikeVehicle.name || 'Bike'}
+                    imageKey={bikeVehicle.imageKey}
+                    approvedVehicleId={bikeVehicle.approvedVehicleId}
+                    vehicleMake={bikeVehicle.vehicleMake}
+                    vehicleModel={bikeVehicle.vehicleModel}
+                    vehicleImage={bikeVehicle.vehicleImage}
+                    alt={bikeDisplay.alt}
+                    className="h-14 w-20 rounded-xl border border-neutral-700/70 bg-[#161920]"
+                  />
+                </div>
+              </button>
+            );
+          })()}
+
+          {/* Middle-right: City to City */}
+          {intercityVehicle && (
           <button
             type="button"
-            onClick={() => openCategoryComposer('intercity', 'intercity')}
+            onClick={() => openCategoryComposer('intercity', 'intercity', 'intercity')}
             className={`flex flex-col justify-between rounded-2xl border p-3 text-left transition-all cursor-pointer active:scale-[0.98] ${
               activeSection === 'intercity'
                 ? 'border-[#B6FF1A] bg-[#21261E] ring-1 ring-[#B6FF1A]/40'
@@ -333,34 +494,50 @@ function BikeVectorSvg() { return (<svg viewBox="0 0 120 64" className="h-12 w-2
               City to City
             </div>
             <div className="mt-1 flex items-end justify-end">
-              <CityToCityVectorSvg />
+              <img
+                src={cityToCityBagsImg}
+                alt="City to City — Sedan car with two travel bags"
+                referrerPolicy="no-referrer"
+                className="h-14 w-20 rounded-xl border border-neutral-700/70 bg-[#161920] object-cover"
+              />
             </div>
           </button>
+          )}
 
           {/* Bottom-left: Couriers */}
+          {(courierVehicle || freightVehicle) && (
           <button
             type="button"
-            onClick={() => openCategoryComposer('freight', 'courier' as any)}
+            onClick={() =>
+              openCategoryComposer('freight', 'freight', courierVehicle ? 'courier' : 'freight')
+            }
             className={`flex flex-col justify-between rounded-2xl border p-3 text-left transition-all cursor-pointer active:scale-[0.98] ${
-              activeSection === 'freight'
+              activeSection === 'freight' && selectedCategoryKey === 'courier'
                 ? 'border-[#B6FF1A] bg-[#21261E] ring-1 ring-[#B6FF1A]/40'
                 : 'border-neutral-800 bg-[#212421] hover:border-neutral-600'
             }`}
           >
             <div className="font-display text-xs font-extrabold text-white">
-              Couriers
+              {courierVehicle?.name || 'Couriers'}
             </div>
             <div className="mt-1 flex items-end justify-end">
-              <CourierVectorSvg />
+              <img
+                src={courierParcelImg}
+                alt="Couriers — Sealed cardboard delivery parcel box"
+                referrerPolicy="no-referrer"
+                className="h-14 w-20 rounded-xl border border-neutral-700/70 bg-[#161920] object-cover"
+              />
             </div>
           </button>
+          )}
 
           {/* Bottom-right: Freight */}
+          {freightVehicle && (
           <button
             type="button"
-            onClick={() => openCategoryComposer('freight', 'freight')}
+            onClick={() => openCategoryComposer('freight', 'freight', 'freight')}
             className={`flex flex-col justify-between rounded-2xl border p-3 text-left transition-all cursor-pointer active:scale-[0.98] ${
-              activeSection === 'freight'
+              activeSection === 'freight' && selectedCategoryKey !== 'courier'
                 ? 'border-[#B6FF1A] bg-[#21261E] ring-1 ring-[#B6FF1A]/40'
                 : 'border-neutral-800 bg-[#212421] hover:border-neutral-600'
             }`}
@@ -372,6 +549,7 @@ function BikeVectorSvg() { return (<svg viewBox="0 0 120 64" className="h-12 w-2
               <FreightVectorSvg />
             </div>
           </button>
+          )}
         </div>
 
         </>)} {/* Search Trigger Bar: "Where to & for how much?" */}
@@ -404,7 +582,11 @@ function BikeVectorSvg() { return (<svg viewBox="0 0 120 64" className="h-12 w-2
                   : 'Set Route & Your Fare Offer'}
               </span>
               <span className="text-[11px] font-semibold text-emerald-700">
-                {rideTypes.length > 0 ? `${rideTypes.length} live classes` : 'Live Arifwala Rates'}
+                {faresLoading && rideTypes.length === 0
+                  ? 'Loading live rates…'
+                  : rideTypes.length > 0
+                  ? `${cityVehicles.length} live classes`
+                  : 'Admin fallback rates'}
               </span>
             </div>
 
@@ -510,50 +692,98 @@ function BikeVectorSvg() { return (<svg viewBox="0 0 120 64" className="h-12 w-2
                   ? `${distanceKm} km · ${durationMin} min`
                   : 'Select pickup & drop-off'}
               </span>
-              <span className="font-semibold text-slate-700">Live Firestore Tariff</span>
+              <span className="font-semibold text-slate-700">Estimated total</span>
             </div>
 
             {/* City Vehicle Selector */}
             {activeSection === 'ride' && (
               <div className="grid grid-cols-2 gap-1.5">
                 {cityVehicles.map((v) => {
-                  const active = effectiveVehicleId === v.id;
+                  const catKey = v.adminCategoryKey as RideCategoryKey | undefined;
+                  const active = selectedCategoryKey && catKey
+                    ? catKey === selectedCategoryKey
+                    : effectiveVehicleId === v.id;
                   return (
                     <button
-                      key={v.id}
+                      key={catKey || v.id}
                       type="button"
-                      onClick={() => onSelectVehicleId(v.id)}
-                      className={`flex items-center justify-between rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                      onClick={() => {
+                        onSelectVehicleId(v.id);
+                        if (catKey && onSelectCategoryKey) {
+                          onSelectCategoryKey(catKey);
+                        }
+                        const fallbackCat = catKey ? getFallbackRideCategory(catKey) : undefined;
+                        const targetFloor =
+                          getCategoryFareFloor(v) ||
+                          getCategoryFareFloor(fallbackCat) ||
+                          (catKey ? categoryEstimatedTotals?.[catKey] : 0) ||
+                          250;
+                        if (targetFloor > 0 && offeredFare < targetFloor) {
+                          onChangeOfferedFare(targetFloor);
+                        }
+                      }}
+                      className={`flex items-center justify-between gap-1.5 rounded-xl border px-2 py-2 text-left transition-colors cursor-pointer ${
                         active
                           ? 'border-slate-900 bg-slate-900 text-white'
                           : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-slate-400'
                       }`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
-                            active ? 'bg-[#A7F432] text-slate-950' : 'bg-white text-slate-700'
-                          }`}
-                        >
-                          {getVehicleIcon(v.id, 'h-3.5 w-3.5')}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="truncate text-xs font-bold">{v.name}</div>
-                          <div
-                            className={`text-[10px] ${
-                              active ? 'text-slate-300' : 'text-slate-500'
-                            }`}
-                          >
-                            {v.seats}
-                          </div>
-                        </div>
+                        {(() => {
+                          const display = getCategoryVehicleDisplay({
+                            categoryKey: catKey,
+                            vehicleId: v.id,
+                            label: v.name,
+                            imageKey: v.imageKey,
+                            approvedVehicleId: v.approvedVehicleId,
+                            vehicleMake: v.vehicleMake,
+                            vehicleModel: v.vehicleModel,
+                            vehicleImage: v.vehicleImage,
+                          });
+                          return (
+                            <>
+                              <VehicleImage
+                                categoryKey={catKey}
+                                vehicleId={v.id}
+                                label={v.name}
+                                imageKey={v.imageKey}
+                                approvedVehicleId={v.approvedVehicleId}
+                                vehicleMake={v.vehicleMake}
+                                vehicleModel={v.vehicleModel}
+                                vehicleImage={v.vehicleImage}
+                                alt={display.alt}
+                                className={`h-9 w-12 shrink-0 rounded-lg border bg-[#161920] ${
+                                  active ? 'border-[#A7F432]' : 'border-slate-200'
+                                }`}
+                              />
+                              <div className="min-w-0">
+                                <div className="truncate text-xs font-bold">{v.name}</div>
+                                <div
+                                  className={`truncate text-[10px] ${
+                                    active ? 'text-slate-300' : 'text-slate-500'
+                                  }`}
+                                >
+                                  {faresLoading && rideTypes.length === 0
+                                    ? 'Loading…'
+                                    : display.isCustomAdminVehicle
+                                    ? `${display.vehicleName} · ${v.seats}`
+                                    : v.seats}
+                                </div>
+                              </div>
+                            </>
+                          );
+                        })()}
                       </div>
                       <span
-                        className={`font-mono text-[10px] font-bold ${
+                        className={`shrink-0 font-mono text-[10px] font-bold tabular-nums ${
                           active ? 'text-[#A7F432]' : 'text-slate-600'
                         }`}
                       >
-                        Rs.{v.minFare}+
+                        {faresLoading && rideTypes.length === 0
+                          ? '—'
+                          : catKey && categoryEstimatedTotals?.[catKey] != null
+                          ? formatFareCurrency(categoryEstimatedTotals[catKey]!, currency)
+                          : formatFareCurrency(fareEstimate?.total ?? offeredFare, currency)}
                       </span>
                     </button>
                   );
@@ -572,26 +802,57 @@ function BikeVectorSvg() { return (<svg viewBox="0 0 120 64" className="h-12 w-2
                 </span>
               </div>
               <div className="mt-2 flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => onChangeOfferedFare(Math.max(50, offeredFare - fareStep))}
-                  aria-label="Decrease fare offer"
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-900 hover:bg-slate-100 cursor-pointer"
-                >
-                  <Minus className="h-4 w-4" />
-                </button>
-                <div className="flex h-11 flex-1 items-center justify-center rounded-xl border-2 border-slate-900 bg-white px-2">
-                  <span className="mr-1 font-mono text-sm font-bold text-slate-400">Rs.</span>
-                  <input
-                    type="number"
-                    min={50}
-                    step={10}
-                    value={offeredFare}
-                    onChange={(e) => onChangeOfferedFare(Math.max(50, Number(e.target.value) || 0))}
-                    className="w-24 bg-transparent text-center font-mono text-xl font-bold tabular-nums text-slate-900 outline-none"
-                    aria-label="Your offered fare in Pakistani Rupees"
-                  />
-                </div>
+                {(() => {
+                  const currentOpt = vehicleOptions.find(
+                    (v) =>
+                      (selectedCategoryKey && v.adminCategoryKey === selectedCategoryKey) ||
+                      v.id === effectiveVehicleId
+                  );
+                  const fallbackCat = getFallbackRideCategory(selectedCategoryKey || 'economy');
+                  const minBidFloor =
+                    getCategoryFareFloor(fareEstimate) ||
+                    getCategoryFareFloor(currentOpt) ||
+                    getCategoryFareFloor(fallbackCat) ||
+                    250;
+                  const isAtFloor = minBidFloor > 0 && offeredFare <= minBidFloor;
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        disabled={isAtFloor}
+                        onClick={() => {
+                          if (isAtFloor) return;
+                          onChangeOfferedFare(Math.max(minBidFloor, offeredFare - fareStep));
+                        }}
+                        aria-label="Decrease fare offer"
+                        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+                          isAtFloor
+                            ? 'border-slate-200 bg-slate-100 text-slate-300 cursor-not-allowed opacity-60'
+                            : 'border-slate-200 bg-white text-slate-900 hover:bg-slate-100 cursor-pointer'
+                        }`}
+                      >
+                        <Minus className="h-4 w-4" />
+                      </button>
+                      <div className="flex h-11 flex-1 items-center justify-center rounded-xl border-2 border-slate-900 bg-white px-2">
+                        <span className="mr-1 font-mono text-sm font-bold text-slate-400">Rs.</span>
+                        <input
+                          type="number"
+                          min={minBidFloor}
+                          step={10}
+                          value={offeredFare}
+                          onChange={(e) => onChangeOfferedFare(Math.max(0, Number(e.target.value) || 0))}
+                          onBlur={() => {
+                            if (minBidFloor > 0 && offeredFare < minBidFloor) {
+                              onChangeOfferedFare(minBidFloor);
+                            }
+                          }}
+                          className="w-24 bg-transparent text-center font-mono text-xl font-bold tabular-nums text-slate-900 outline-none"
+                          aria-label="Your offered fare in Pakistani Rupees"
+                        />
+                      </div>
+                    </>
+                  );
+                })()}
                 <button
                   type="button"
                   onClick={() => onChangeOfferedFare(offeredFare + fareStep)}
@@ -601,6 +862,15 @@ function BikeVectorSvg() { return (<svg viewBox="0 0 120 64" className="h-12 w-2
                   <Plus className="h-4 w-4" />
                 </button>
               </div>
+
+              {fareEstimate && (
+                <div className="mt-2.5 flex items-center justify-between border-t border-slate-200 pt-2 text-[11px] font-bold text-slate-900">
+                  <span>Est. Total</span>
+                  <span className="font-mono tabular-nums">
+                    {formatFareCurrency(fareEstimate.total, currency)}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Payment & Options Bar */}
@@ -611,7 +881,7 @@ function BikeVectorSvg() { return (<svg viewBox="0 0 120 64" className="h-12 w-2
                     { id: 'cash', label: 'Cash' },
                     { id: 'easypaisa', label: 'EasyPaisa' },
                     { id: 'jazzcash', label: 'JazzCash' },
-                    { id: 'bank', label: 'Bank' },
+                    { id: 'bank', label: 'Meezan Bank' },
                   ]
               ).map((pm) => {
                 const selected = paymentMethod === pm.id;
@@ -741,11 +1011,40 @@ function BikeVectorSvg() { return (<svg viewBox="0 0 120 64" className="h-12 w-2
 
             <button
               type="button"
-              onClick={onStartBidding}
+              onClick={() => {
+                const currentOpt = vehicleOptions.find(
+                  (v) =>
+                    (selectedCategoryKey && v.adminCategoryKey === selectedCategoryKey) ||
+                    v.id === effectiveVehicleId
+                );
+                const fallbackCat = getFallbackRideCategory(selectedCategoryKey || 'economy');
+                const floor =
+                  getCategoryFareFloor(fareEstimate) ||
+                  getCategoryFareFloor(currentOpt) ||
+                  getCategoryFareFloor(fallbackCat) ||
+                  250;
+                if (floor > 0 && offeredFare < floor) {
+                  onChangeOfferedFare(floor);
+                }
+                onStartBidding();
+              }}
               className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#A7F432] px-4 font-display text-sm font-extrabold text-slate-950 shadow-sm hover:bg-[#95E31F] cursor-pointer"
             >
               <Check className="h-4 w-4" strokeWidth={2.8} />
-              Find Drivers for {formatINR(offeredFare)}
+              {(() => {
+                const currentOpt = vehicleOptions.find(
+                  (v) =>
+                    (selectedCategoryKey && v.adminCategoryKey === selectedCategoryKey) ||
+                    v.id === effectiveVehicleId
+                );
+                const fallbackCat = getFallbackRideCategory(selectedCategoryKey || 'economy');
+                const floor =
+                  getCategoryFareFloor(fareEstimate) ||
+                  getCategoryFareFloor(currentOpt) ||
+                  getCategoryFareFloor(fallbackCat) ||
+                  250;
+                return `Find Drivers for ${formatINR(Math.max(floor, offeredFare))}`;
+              })()}
             </button>
           </div>
         )}

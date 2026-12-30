@@ -3,13 +3,15 @@ import {
   Check,
   ExternalLink,
   Navigation,
-  ShieldCheck,
+  Radio,
   Star,
   X,
 } from 'lucide-react';
 import {
+  BankTopUpConfig,
   DriverPaymentAccounts,
   DriverPaymentMethod,
+  DriverReadinessReport,
   DriverRegistrationData,
   DriverRequestItem,
   WalletTransaction,
@@ -22,15 +24,17 @@ import {
   formatDriverPaymentLabel,
 } from './DriverPaymentsPanel';
 import { DriverDemandMapPanel } from './DriverDemandMapPanel';
-import { DriverCityRadarPanel } from './DriverCityRadarPanel';
 import { DriverCityToCityPanel } from './DriverCityToCityPanel';
 import { DriverWalletPanel } from './DriverWalletPanel';
-import DriverPromotionPanel from './DriverPromotionPanel'; import DriverInboxPanel from './DriverInboxPanel'; import DriverAcceptedCustomerCard from './DriverAcceptedCustomerCard';
+import DriverPromotionPanel from './DriverPromotionPanel';
+import DriverInboxPanel from './DriverInboxPanel';
+import DriverAcceptedCustomerCard from './DriverAcceptedCustomerCard';
 import { DriverPageView } from './DriverSideDrawer';
 import { SlideToConfirm } from './SlideToConfirm';
-import defaultDriverPhoto from '../assets/images/driver_avatar_1_1797943695805.jpg';
-
-const DEFAULT_DRIVER_PHOTO = defaultDriverPhoto;
+import { VehicleImage } from './VehicleImage';
+import { EffectiveRideCategory } from '../utils/adminFareEngine';
+import { DriverTopUpRequestInput, WalletProviderDetailsMap } from '../lib/firestoreService';
+import { getCategoryVehicleDisplay } from '../utils/vehicleImages';
 
 interface DriverModePanelProps {
   isOnline: boolean;
@@ -40,12 +44,21 @@ interface DriverModePanelProps {
   todayEarnings: number;
   todayTrips: number;
   walletBalance: number;
+  walletLoaded?: boolean;
+  readiness: DriverReadinessReport;
+  highlightChecklistNonce?: number;
+  onRequestLocation: () => void;
   companyBalance: number;
   govTaxBalance: number;
   commissionPct: number;
   totalTaxPct: number;
   autoDeductCommission: boolean;
   transactions: WalletTransaction[];
+  bankConfig: BankTopUpConfig | null;
+  bankConfigLoaded: boolean;
+  bankConfigError?: string | null;
+  walletProviderDetails?: WalletProviderDetailsMap | null;
+  walletProviderDetailsLoaded?: boolean;
   driverProfile: DriverRegistrationData;
   onUpdateDriverProfile: (next: DriverRegistrationData) => void;
   onClaimFare: (reqId: string, fare: number) => void;
@@ -57,7 +70,7 @@ interface DriverModePanelProps {
   ) => void;
   onCompleteDriverTrip: (reqId: string) => void;
   onRefreshRequests: () => void;
-  onTopUpWallet: (amount: number) => void;
+  onSubmitTopUpRequest: (input: DriverTopUpRequestInput) => Promise<void>;
   onWithdrawWallet: (amount: number, methodLabel: string) => void;
   onNotify: (msg: string) => void;
   // Controlled sub-view state synced with DriverSideDrawer
@@ -68,10 +81,9 @@ interface DriverModePanelProps {
   paymentOpen: DriverPaymentMethod | null;
   onChangePaymentOpen: (method: DriverPaymentMethod | null) => void;
   onOpenDriverMenu: () => void;
-  onOpenAllPakistanLocations?: () => void;
-  radarRadiusKm?: number;
-  onChangeRadarRadiusKm?: (km: number) => void;
   userLocation?: { lat: number; lng: number } | null;
+  effectiveCategories?: EffectiveRideCategory[];
+  openTopUpNonce?: number;
 }
 
 const DEFAULT_INTERCITY_CITIES = ['Lahore', 'Islamabad', 'Karachi', 'Multan', 'Arifwala'];
@@ -84,12 +96,18 @@ export function DriverModePanel({
   todayEarnings,
   todayTrips,
   walletBalance,
+  walletLoaded = true,
   companyBalance,
   govTaxBalance,
   commissionPct,
   totalTaxPct,
   autoDeductCommission,
   transactions,
+  bankConfig,
+  bankConfigLoaded,
+  bankConfigError,
+  walletProviderDetails,
+  walletProviderDetailsLoaded = false,
   driverProfile,
   onUpdateDriverProfile,
   onClaimFare,
@@ -98,7 +116,7 @@ export function DriverModePanel({
   onAdvanceTripPhase,
   onCompleteDriverTrip,
   onRefreshRequests,
-  onTopUpWallet,
+  onSubmitTopUpRequest,
   onWithdrawWallet,
   onNotify,
   activeView,
@@ -107,8 +125,9 @@ export function DriverModePanel({
   onChangeHubOpen,
   paymentOpen,
   onChangePaymentOpen,
-  radarRadiusKm = 3,
-  userLocation, onOpenDriverMenu,
+  userLocation,
+  effectiveCategories = [],
+  openTopUpNonce = 0,
 }: DriverModePanelProps) {
   const [counterDrafts, setCounterDrafts] = useState<Record<string, number>>({});
   const [openCounterId, setOpenCounterId] = useState<string | null>(null);
@@ -123,18 +142,20 @@ export function DriverModePanel({
     ...(driverProfile.paymentAccounts ?? {}),
   };
 
-  const docs = driverProfile.documents;
-  const docsCompleted = [
-    Boolean(docs.cnicFront && docs.cnicBack),
-    Boolean(docs.licenseFront && docs.licenseBack),
-    Boolean(docs.vehiclePhotoFront && docs.vehiclePhotoSide),
-    Boolean(docs.vehicleDocument),
-    Boolean(docs.liveSelfie),
-  ].filter(Boolean).length;
-
-  const avatarSrc = docs.liveSelfie || '';
-
-  if (activeView === 'inbox') { return (<DriverInboxPanel driverProfile={driverProfile} onBack={() => onChangeView('home')} />); } if (activeView === 'performance') { return (<DriverPromotionPanel driverProfile={driverProfile} todayEarnings={todayEarnings} walletBalance={walletBalance} transactions={transactions} requests={requests} onOpenDriverMenu={onOpenDriverMenu} onTopUpWallet={() => onChangeView('wallet')} onNotify={onNotify} />); } if (hubOpen) {
+  if (activeView === 'inbox') {
+    return <DriverInboxPanel driverProfile={driverProfile} onBack={() => onChangeView('home')} />;
+  }
+  if (activeView === 'performance') {
+    return (
+      <DriverPromotionPanel
+        driverProfile={driverProfile}
+        todayEarnings={todayEarnings}
+        transactions={transactions}
+        requests={requests}
+        onNotify={onNotify}
+      />
+    );
+  } if (hubOpen) {
     return (
       <DriverProfileHub
         profile={driverProfile}
@@ -163,7 +184,7 @@ export function DriverModePanel({
     );
   }
 
-  if (activeView === 'radar') {
+  if (activeView === 'demand') {
     return (
       <DriverDemandMapPanel
         isOnline={isOnline}
@@ -204,13 +225,21 @@ export function DriverModePanel({
     return (
       <DriverWalletPanel
         walletBalance={walletBalance}
+        walletLoaded={walletLoaded}
+        commissionPct={commissionPct}
+        totalTaxPct={totalTaxPct}
         todayEarnings={todayEarnings}
         todayTrips={todayTrips}
         companyBalance={companyBalance}
         govTaxBalance={govTaxBalance}
         transactions={transactions}
         paymentAccounts={paymentAccounts}
-        onTopUp={onTopUpWallet}
+        bankConfig={bankConfig}
+        bankConfigLoaded={bankConfigLoaded}
+        bankConfigError={bankConfigError}
+        walletProviderDetails={walletProviderDetails}
+        walletProviderDetailsLoaded={walletProviderDetailsLoaded}
+        onSubmitTopUpRequest={onSubmitTopUpRequest}
         onWithdraw={onWithdrawWallet}
         onOpenPayments={() => {
           onChangeView('home');
@@ -218,236 +247,230 @@ export function DriverModePanel({
         }}
         onBack={() => onChangeView('home')}
         onNotify={onNotify}
+        openTopUpNonce={openTopUpNonce}
       />
     );
   }
 
-  const activeRadius = Math.min(3, Math.max(1, radarRadiusKm));
+  const CITY_RIDE_RADIUS_KM = 3;
   const visibleRequests = requests.filter(
     (r) =>
       r.status !== 'declined' &&
-      (r.status === 'accepted' ||
-        r.status === 'bid_sent' ||
+      r.status !== 'accepted' &&
+      (r.status === 'bid_sent' ||
         r.vehicleId === 'intercity' ||
-        r.pickupAwayKm <= activeRadius)
+        r.pickupAwayKm <= CITY_RIDE_RADIUS_KM)
   );
   const acceptedTrip = requests.find((r) => r.status === 'accepted');
 
   return (
-    <div className="space-y-4">
-      {/* Compact Driver Summary Card — all pages & settings live cleanly in the side menu */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 dark:border-neutral-800 dark:bg-neutral-900">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <span className="h-12 w-12 shrink-0 overflow-hidden rounded-full border border-slate-200 bg-slate-100 dark:border-neutral-700 dark:bg-neutral-800">
-              <img
-                src={avatarSrc} style={{display: avatarSrc ? 'block' : 'none'}}
-                alt={driverProfile.fullName || 'Driver profile'}
-                className="h-full w-full object-cover"
-              />
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <span className="truncate font-display text-sm font-extrabold text-slate-900 dark:text-white">
-                  {driverProfile.fullName || 'Driver Profile'}
-                </span>
-                <ShieldCheck
-                  className={`h-4 w-4 shrink-0 ${
-                    driverProfile.registrationStatus === 'submitted' ||
-                    driverProfile.registrationStatus === 'verified'
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-amber-500'
-                  }`}
-                />
-              </div>
-              <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-neutral-400">
-                {driverProfile.vehicleModel || 'Add vehicle'} · {docsCompleted}/5 Docs
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Clean 3-column metrics strip */}
-        <div className="grid grid-cols-3 gap-2 border-t border-slate-100 pt-3 dark:border-neutral-800">
-          <div>
-            <div className="text-[11px] font-medium text-slate-500 dark:text-neutral-400">Today</div>
-            <div className="mt-0.5 font-mono text-base font-bold tabular-nums text-slate-900 dark:text-white">
-              {formatINR(todayEarnings)}
-            </div>
-          </div>
-          <div>
-            <div className="text-[11px] font-medium text-slate-500 dark:text-neutral-400">Trips</div>
-            <div className="mt-0.5 font-mono text-base font-bold tabular-nums text-slate-900 dark:text-white">
-              {todayTrips}
-            </div>
-          </div>
-          <div>
-            <div className="text-[11px] font-medium text-slate-500 dark:text-neutral-400">Rating</div>
-            <div className="mt-0.5 flex items-center gap-1 font-mono text-base font-bold tabular-nums text-slate-900 dark:text-white">
-              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-              5.0
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Currently Accepted Driver Trip with OpenStreetMap Navigation & Swipe Steps */}
+    <div className="space-y-4 pb-28 pt-1">
+      {/* Active Trip Navigation & Steps if trip accepted */}
       {acceptedTrip && (() => {
         const phase = acceptedTrip.tripPhase ?? 'to_pickup';
-        const fareAmount = acceptedTrip.myBidFare ?? acceptedTrip.offeredFare;
-        const estCompanyFee = autoDeductCommission
-          ? Math.round((fareAmount * commissionPct) / 100)
-          : 0;
-        const estTax = Math.round((fareAmount * totalTaxPct) / 100);
-        const estNet = Math.max(0, fareAmount - estCompanyFee - estTax);
-
-        const targetLat =
-          phase === 'to_drop'
-            ? acceptedTrip.dropLat
-            : acceptedTrip.pickupLat;
-        const targetLng =
-          phase === 'to_drop'
-            ? acceptedTrip.dropLng
-            : acceptedTrip.pickupLng;
-        const targetName =
-          phase === 'to_drop'
-            ? acceptedTrip.dropName
-            : acceptedTrip.pickupName;
+        const targetLat = phase === 'to_drop' ? acceptedTrip.dropLat : acceptedTrip.pickupLat;
+        const targetLng = phase === 'to_drop' ? acceptedTrip.dropLng : acceptedTrip.pickupLng;
+        const targetName = phase === 'to_drop' ? acceptedTrip.dropName : acceptedTrip.pickupName;
         const mapsUrl =
           targetLat != null && targetLng != null
             ? `https://www.openstreetmap.org/?mlat=${targetLat}&mlon=${targetLng}#map=16/${targetLat}/${targetLng}`
-            : `https://www.openstreetmap.org/search?query=${encodeURIComponent(
-                targetName
-              )}`;
+            : `https://www.openstreetmap.org/search?query=${encodeURIComponent(targetName)}`;
+
+        const acceptedCategory = effectiveCategories.find(
+          (c) => c.storageVehicleId === acceptedTrip.vehicleId
+        );
 
         return (
-          <div className="rounded-2xl border-2 border-[#A7F432] bg-slate-950 p-4 text-white space-y-3.5 shadow-lg">
-            {/* Phase Progress Dots */}
-            <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider">
-              <span
-                className={
-                  phase === 'to_pickup' ? 'text-[#A7F432]' : 'text-slate-400'
-                }
-              >
-                1. Pickup
-              </span>
-              <span className="h-px flex-1 bg-slate-800" />
-              <span
-                className={
-                  phase === 'arrived_pickup' ? 'text-[#A7F432]' : 'text-slate-400'
-                }
-              >
-                2. Sawari
-              </span>
-              <span className="h-px flex-1 bg-slate-800" />
-              <span
-                className={
-                  phase === 'to_drop' ? 'text-[#A7F432]' : 'text-slate-400'
-                }
-              >
-                3. Drop-off
-              </span>
-            </div>
-
-            {/* Route & Passenger Summary */}
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#A7F432]">
-                  <Navigation className="h-3.5 w-3.5" />
-                  {phase === 'to_pickup'
-                    ? 'Passenger Location · km + Timer · Auto Navigation'
-                    : phase === 'arrived_pickup'
-                    ? 'Customer Ruko ⏱ 03:00 · Bad Passenger Na Aye To Waiting Charges · Swipe to Start Drop-off'
-                    : 'Auto Navigation → Destination Drop-off'}
-                </div>
-                <h3 className="mt-1 font-display text-base font-extrabold leading-snug">
-                  {acceptedTrip.pickupName} → {acceptedTrip.dropName}
-                </h3>
-                <p className="mt-0.5 text-xs text-slate-300">
-                  {acceptedTrip.riderName} · {acceptedTrip.distanceKm} km ·{' '}
-                  <span className="font-semibold text-white">
-                    {formatDriverPaymentLabel(acceptedTrip.paymentMethod)}
-                  </span>
-                </p>
+          <div className="space-y-3">
+            <div className="rounded-2xl border-2 border-[#A7F432] bg-slate-950 p-4 text-white space-y-3.5 shadow-xl">
+              {/* Phase Progress Dots */}
+              <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider">
+                <span className={phase === 'to_pickup' ? 'text-[#A7F432]' : 'text-slate-400'}>
+                  1. Pickup
+                </span>
+                <span className="h-px flex-1 bg-slate-800" />
+                <span className={phase === 'arrived_pickup' ? 'text-[#A7F432]' : 'text-slate-400'}>
+                  2. Sawari
+                </span>
+                <span className="h-px flex-1 bg-slate-800" />
+                <span className={phase === 'to_drop' ? 'text-[#A7F432]' : 'text-slate-400'}>
+                  3. Drop-off
+                </span>
               </div>
-              <div className="text-right shrink-0">
-                <div className="font-mono text-xl font-extrabold tabular-nums text-[#A7F432]">
-                  {formatINR(fareAmount)}
+
+              {/* Active Trip Step Status */}
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#A7F432]">
+                    <Navigation className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {phase === 'to_pickup'
+                        ? 'Passenger Location · km + Timer · Auto Navigation'
+                        : phase === 'arrived_pickup'
+                        ? 'Customer Ruko ⏱ 03:00 · Swipe to Start Drop-off'
+                        : 'Auto Navigation → Destination Drop-off'}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs font-semibold text-slate-300">
+                    Payment: <span className="text-white">{formatDriverPaymentLabel(acceptedTrip.paymentMethod)}</span>
+                  </p>
                 </div>
-                <div className="font-mono text-[10px] text-slate-400">
-                  Net: {formatINR(estNet)}
-                </div>
+                <VehicleImage
+                  categoryKey={acceptedCategory?.key}
+                  vehicleId={acceptedTrip.vehicleId}
+                  label={acceptedCategory?.nameEn || acceptedTrip.cargoLabel}
+                  imageKey={acceptedCategory?.imageKey}
+                  approvedVehicleId={acceptedCategory?.approvedVehicleId}
+                  vehicleMake={acceptedCategory?.vehicleMake}
+                  vehicleModel={acceptedCategory?.vehicleModel}
+                  vehicleImage={acceptedCategory?.vehicleImage}
+                  className="h-9 w-12 shrink-0 rounded-lg border border-neutral-700 bg-[#161816]"
+                />
               </div>
+
+              {/* OpenStreetMap Live Launch Row */}
+              <a
+                href={mapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white hover:bg-blue-500"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                {phase === 'to_drop' ? 'OpenStreetMap (Drop)' : 'OpenStreetMap (Pickup)'}
+              </a>
+
+              {/* Tactile Swipe Controls for Each Stage */}
+              {phase === 'to_pickup' && (
+                <SlideToConfirm
+                  label="Pahunch Gaya (Arrived) · Passenger ko 3 minute"
+                  tone="lime"
+                  onConfirm={() => onAdvanceTripPhase(acceptedTrip.id, 'arrived_pickup')}
+                />
+              )}
+
+              {phase === 'arrived_pickup' && (
+                <SlideToConfirm
+                  label="Slide: Sawari baith gayi → Drop-off shuru"
+                  tone="amber"
+                  onConfirm={() => onAdvanceTripPhase(acceptedTrip.id, 'to_drop')}
+                />
+              )}
+
+              {phase === 'to_drop' && (
+                <SlideToConfirm
+                  label="Slide: Complete Karein → Payment Dikhayein"
+                  tone="emerald"
+                  onConfirm={() => onCompleteDriverTrip(acceptedTrip.id)}
+                />
+              )}
             </div>
-
-
-
-            {/* OpenStreetMap Live Launch Row */}
-            <a
-              href={mapsUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white hover:bg-blue-500"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              {phase === 'to_drop' ? 'OpenStreetMap (Drop)' : 'OpenStreetMap (Pickup)'}
-            </a>
-
-            {/* Tactile Swipe Controls for Each Stage */}
-            {phase === 'to_pickup' && (
-              <SlideToConfirm
-                label="Pahunch Gaya (Arrived) · Passenger ko 3 minute"
-                tone="lime"
-                onConfirm={() => onAdvanceTripPhase(acceptedTrip.id, 'arrived_pickup')}
-              />
-            )}
-
-            {phase === 'arrived_pickup' && (
-              <SlideToConfirm
-                label="Slide: Sawari baith gayi → Drop-off shuru"
-                tone="amber"
-                onConfirm={() => onAdvanceTripPhase(acceptedTrip.id, 'to_drop')}
-              />
-            )}
-
-            {phase === 'to_drop' && (
-              <SlideToConfirm
-                label="Slide: Complete Karein → Payment Dikhayein"
-                tone="emerald"
-                onConfirm={() => onCompleteDriverTrip(acceptedTrip.id)}
-              />
-            )}
+            <DriverAcceptedCustomerCard request={acceptedTrip} />
           </div>
         );
       })()}
 
+      {/* LIVE RADAR: Empty/Scanning Radar State vs Live Incoming Request Cards */}
+      {visibleRequests.length === 0 ? (
+        <div className="relative overflow-hidden rounded-3xl border border-neutral-800 bg-[#141714] p-6 text-center text-white shadow-xl">
+          {/* Circular Radar Graphic & Sweep Animation */}
+          <div className="relative mx-auto my-3 flex h-52 w-52 items-center justify-center sm:h-60 sm:w-60">
+            {/* Concentric Range Rings */}
+            <div className="absolute inset-0 rounded-full border border-neutral-800/80 bg-neutral-900/40" />
+            <div className="absolute h-40 w-40 rounded-full border border-neutral-700/50" />
+            <div className="absolute h-24 w-24 rounded-full border border-neutral-700/60" />
+            <div className="absolute h-10 w-10 rounded-full border border-[#A7F432]/30" />
 
+            {/* Radar Crosshairs */}
+            <div className="absolute h-full w-px bg-neutral-800/80" />
+            <div className="absolute h-px w-full bg-neutral-800/80" />
 
-      {requests.filter((r) => r.status === 'accepted').slice(-1).map((r) => (<DriverAcceptedCustomerCard key={r.id} request={r} />))} {!isOnline ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-8 text-center dark:border-neutral-700 dark:bg-neutral-900">
-          <p className="text-sm font-semibold text-slate-800 dark:text-white">You are currently offline</p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-neutral-400">
-            Use the Online switch in the top bar to start claiming rides and freight transport requests.
-          </p>
-        </div>
-      ) : visibleRequests.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-8 text-center dark:border-neutral-700 dark:bg-neutral-900">
-          <p className="text-sm font-semibold text-slate-800 dark:text-white">🔔 No open requests — Customer ride aye gi to driver bell chalegi</p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-neutral-400">
-            City Ride radar ki had 3 km hai — City to City pure Suba Punjab se aa sakti hai.
-          </p>
+            {/* Active Radar Scanner Sweeper */}
+            {isOnline ? (
+              <>
+                <div
+                  className="pointer-events-none absolute inset-0 rounded-full animate-spin"
+                  style={{
+                    animationDuration: '3.5s',
+                    background:
+                      'conic-gradient(from 0deg at 50% 50%, rgba(167, 244, 50, 0.28) 0deg, rgba(167, 244, 50, 0.05) 60deg, transparent 90deg, transparent 360deg)',
+                  }}
+                />
+                {/* Center Pulsing Beacon */}
+                <div className="relative flex h-4 w-4 items-center justify-center">
+                  <span className="absolute inline-flex h-8 w-8 animate-ping rounded-full bg-[#A7F432]/40" />
+                  <span className="relative inline-flex h-3.5 w-3.5 rounded-full bg-[#A7F432] shadow-[0_0_12px_#A7F432]" />
+                </div>
+              </>
+            ) : (
+              <div className="relative flex h-3.5 w-3.5 items-center justify-center">
+                <span className="h-3 w-3 rounded-full bg-neutral-600" />
+              </div>
+            )}
+          </div>
+
+          {/* Radar Status Badge & Info */}
+          <div className="mt-2 space-y-1.5">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide ${
+                isOnline
+                  ? 'border border-[#A7F432]/40 bg-[#A7F432]/10 text-[#A7F432]'
+                  : 'border border-neutral-700 bg-neutral-800/70 text-neutral-400'
+              }`}
+            >
+              <Radio className={`h-3 w-3 ${isOnline ? 'animate-pulse text-[#A7F432]' : 'text-neutral-500'}`} />
+              <span>{isOnline ? 'Live Radar Scanning Active' : 'Radar Standby (Offline)'}</span>
+            </span>
+
+            <h3 className="font-display text-base font-extrabold text-white">
+              {isOnline ? 'Scanning 3 km Radar Range' : 'Live Driver Radar Paused'}
+            </h3>
+
+            <p className="mx-auto max-w-sm text-xs leading-relaxed text-neutral-400">
+              {isOnline
+                ? `Pure Suba Punjab aur ${cityName} ke 3 km radar range mein jaise hi sawari ride offer karegi, yahan live bell aur request card aye ga.`
+                : 'Upar top bar mein Offline switch ko Online karein taake 3 km range ke live ride requests scan hona shuru hon.'}
+            </p>
+          </div>
         </div>
       ) : (
         <div className="space-y-3">
+          {/* Live Request Count Status Strip */}
+          <div className="flex items-center justify-between rounded-xl border border-neutral-800 bg-[#161816] px-3.5 py-2 text-xs text-white">
+            <div className="flex items-center gap-2">
+              <span className="relative flex h-2 w-2">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#A7F432] opacity-75" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-[#A7F432]" />
+              </span>
+              <span className="font-bold text-[#A7F432]">
+                Live Radar: {visibleRequests.length} Incoming Request{visibleRequests.length > 1 ? 's' : ''}
+              </span>
+            </div>
+            <span className="font-mono text-[11px] text-neutral-400">{cityName} · 3 km</span>
+          </div>
+
+          {/* Incoming Request Cards List */}
           {visibleRequests.map((req) => {
             const vehicle = getVehicleOption(req.vehicleId);
+            const matchedCategory = effectiveCategories.find(
+              (c) => c.storageVehicleId === req.vehicleId
+            );
+            const catDisplay = getCategoryVehicleDisplay({
+              categoryKey: matchedCategory?.key,
+              vehicleId: req.vehicleId,
+              label: matchedCategory?.nameEn || vehicle.name,
+              imageKey: matchedCategory?.imageKey,
+              approvedVehicleId: matchedCategory?.approvedVehicleId,
+              vehicleMake: matchedCategory?.vehicleMake,
+              vehicleModel: matchedCategory?.vehicleModel,
+              vehicleImage: matchedCategory?.vehicleImage,
+            });
             const draftFare = counterDrafts[req.id] ?? req.offeredFare + 30;
             const isOpenCounter = openCounterId === req.id;
 
             return (
               <article
                 key={req.id}
-                className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"
+                className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -459,8 +482,26 @@ export function DriverModePanel({
                         {req.riderRating}
                       </span>
                       <span aria-hidden="true">·</span>
-                      <span>{vehicle.name}</span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <VehicleImage
+                          categoryKey={matchedCategory?.key}
+                          vehicleId={req.vehicleId}
+                          label={matchedCategory?.nameEn || vehicle.name}
+                          imageKey={matchedCategory?.imageKey}
+                          approvedVehicleId={matchedCategory?.approvedVehicleId}
+                          vehicleMake={matchedCategory?.vehicleMake}
+                          vehicleModel={matchedCategory?.vehicleModel}
+                          vehicleImage={matchedCategory?.vehicleImage}
+                          className="h-6 w-8 rounded-md border border-slate-200 bg-[#161816] dark:border-neutral-700"
+                        />
+                        <span>
+                          {catDisplay.isCustomAdminVehicle
+                            ? `${matchedCategory?.nameEn || vehicle.name} · ${catDisplay.shortName}`
+                            : vehicle.name}
+                        </span>
+                      </span>
                     </div>
+
                     <div className="mt-2 space-y-1 text-xs">
                       <div className="font-semibold text-slate-900 dark:text-white">
                         {req.pickupName} → {req.dropName}
@@ -472,6 +513,7 @@ export function DriverModePanel({
                         </span>
                       </div>
                     </div>
+
                     {req.cargoLabel && (
                       <p className="mt-1.5 text-xs font-medium text-slate-700 dark:text-neutral-200">
                         {req.cargoLabel}
@@ -489,7 +531,6 @@ export function DriverModePanel({
                     <div className="text-[11px] text-slate-500 dark:text-neutral-400">
                       Est. {formatINR(req.recommendedFare)}
                     </div>
-
                   </div>
                 </div>
 
@@ -500,10 +541,6 @@ export function DriverModePanel({
                       {formatINR(req.myBidFare ?? req.offeredFare)}
                     </strong>{' '}
                     sent. Waiting for rider…
-                  </div>
-                ) : req.status === 'accepted' ? (
-                  <div className="mt-3 rounded-xl bg-[#ECFCCB] px-3 py-2 text-xs font-semibold text-emerald-900">
-                    Assigned to you · Complete above to credit earnings
                   </div>
                 ) : isOpenCounter ? (
                   <div className="mt-3 space-y-2 rounded-xl bg-slate-50 p-2.5">
