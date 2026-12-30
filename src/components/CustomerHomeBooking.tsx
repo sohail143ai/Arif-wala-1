@@ -258,7 +258,7 @@ export function CustomerHomeBooking({
         ? 'Bike'
         : 'City Rides'
     );
-    setComposerOpen(true);
+    setBookingStep(1); setShowReview(false); setComposerOpen(true);
   };
 
   return (
@@ -695,7 +695,7 @@ export function CustomerHomeBooking({
               <span className="font-semibold text-slate-700">Estimated total</span>
             </div>
 
-            {/* City Vehicle Selector */}
+            </>)} {bookingStep === 2 && (<> {/* City Vehicle Selector */}
             {activeSection === 'ride' && (
               <div className="grid grid-cols-2 gap-1.5">
                 {cityVehicles.map((v) => {
@@ -1026,7 +1026,7 @@ export function CustomerHomeBooking({
                 if (!isShared && floor > 0 && offeredFare < floor) {
                   onChangeOfferedFare(floor);
                 }
-                if (activeSection !== 'freight' && !showReview) { onChangePassengers(safePassengers); syncBookingNote(isShared ? 'shared' : 'private', safePassengers, luggage, bookingTotal, sharedPerSeat); setShowReview(true); return; } onStartBidding(); onStartBidding();
+                if (activeSection !== 'freight' && !showReview) { onChangePassengers(safePassengers); syncBookingNote(isShared ? 'shared' : 'private', safePassengers, luggage, bookingTotal, sharedPerSeat); setShowReview(true); return; } onStartBidding();
               }}
               className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#A7F432] px-4 font-display text-sm font-extrabold text-slate-950 shadow-sm hover:bg-[#95E31F] cursor-pointer"
             >
@@ -1087,7 +1087,7 @@ export function CustomerHomeBooking({
                     type="button"
                     onClick={() => {
                       onUseSavedPlace(sp, 'drop');
-                      setComposerOpen(true);
+                      setBookingStep(1); setShowReview(false); setComposerOpen(true);
                     }}
                     className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-neutral-700 bg-[#262A26] px-3 py-1.5 text-xs font-semibold text-neutral-100 hover:border-[#B6FF1A] cursor-pointer"
                   >
@@ -1101,7 +1101,7 @@ export function CustomerHomeBooking({
                     type="button"
                     onClick={() => {
                       onSetDrop(loc);
-                      setComposerOpen(true);
+                      setBookingStep(1); setShowReview(false); setComposerOpen(true);
                     }}
                     className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-neutral-700 bg-[#262A26] px-3 py-1.5 text-xs font-semibold text-neutral-100 hover:border-[#B6FF1A] cursor-pointer"
                   >
