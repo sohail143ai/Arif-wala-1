@@ -31,7 +31,7 @@ import { PlaceSearchInput } from './PlaceSearchInput';
 import { formatINR } from '../utils/fare';
 import {
   AdminFareEstimate,
-  formatFareCurrency,
+  formatFareCurrency, formatAdminFareBreakdown,
   getCategoryFareFloor,
   getFallbackRideCategory,
   RideCategoryKey,
@@ -865,7 +865,7 @@ export function CustomerHomeBooking({
 
               {fareEstimate && (
                 <div className="mt-2.5 flex items-center justify-between border-t border-slate-200 pt-2 text-[11px] font-bold text-slate-900">
-                  <span>Est. Total</span>
+                  <span>Est. Total ({fareEstimate.categoryName})<br /><span className="font-normal text-[10px]">{formatAdminFareBreakdown(fareEstimate)}</span></span>
                   <span className="font-mono tabular-nums">
                     {formatFareCurrency(fareEstimate.total, currency)}
                   </span>
