@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'; import SafetyPanel from './SafetyPa
 import {
   Facebook,
   FileCheck2,
-  Globe,
+  
   GraduationCap,
   Instagram,
   LogOut,
@@ -111,7 +111,7 @@ export function DriverSideDrawer({
     {
       id: 'city_to_city',
       label: 'City to City',
-      Icon: Globe,
+      Icon: 
       active: activeView === 'intercity' && !activeHub && !activePayment,
       onClick: () => {
         onSelectView('intercity');
@@ -236,7 +236,7 @@ export function DriverSideDrawer({
           aria-label="Driver main navigation"
           className="panel-scroll flex-1 overflow-y-auto px-2 py-2 space-y-0.5"
         >
-          <div className="mb-4 space-y-2" aria-label="Driver quick options"> <button type="button" onClick={() => go(() => onSelectView('home'))} className="flex min-h-[54px] w-full items-center gap-3 rounded-2xl bg-[#A7F432] px-4 text-left text-base font-black text-slate-950 shadow cursor-pointer"><Navigation className="h-5 w-5" /> City Ride <span className="ml-auto text-xs font-extrabold">Private city trips</span></button> <button type="button" onClick={() => go(() => onSelectView('intercity'))} className="flex min-h-[50px] w-full items-center gap-3 rounded-2xl border border-white/15 bg-white/5 px-4 text-left text-sm font-extrabold text-white cursor-pointer hover:bg-white/10"><Globe className="h-5 w-5 text-[#A7F432]" /> City to City <span className="ml-auto text-[11px] font-bold text-slate-300">Private / Shared</span></button> <div className="grid grid-cols-3 gap-2"> <button type="button" onClick={() => go(() => onOpenHub('register'))} className="min-h-[52px] rounded-xl border border-white/15 bg-white/5 px-2 text-xs font-extrabold text-white cursor-pointer hover:bg-white/10">Online Register</button> <button type="button" onClick={() => setShowSafety(true)} className="min-h-[52px] rounded-xl bg-red-600 px-2 text-sm font-black text-white cursor-pointer hover:bg-red-500">SOS</button> <button type="button" onClick={() => go(() => (onOpenDriverSettings ? onOpenDriverSettings() : onOpenHub('settings')))} className="min-h-[52px] rounded-xl border border-white/15 bg-white/5 px-2 text-xs font-extrabold text-white cursor-pointer hover:bg-white/10">Settings</button> </div> </div> {menuItems.map(({ id, label, Icon, active, onClick }) => (
+          <div className="mb-4 space-y-2" aria-label="Driver quick options"> <button type="button" onClick={() => go(() => onSelectView('home'))} className="flex min-h-[54px] w-full items-center gap-3 rounded-2xl bg-[#A7F432] px-4 text-left text-base font-black text-slate-950 shadow cursor-pointer"><Navigation className="h-5 w-5" /> City Ride <span className="ml-auto text-xs font-extrabold">Private city trips</span></button> </div> {menuItems.map(({ id, label, Icon, active, onClick }) => (
             <button
               key={id}
               type="button"
