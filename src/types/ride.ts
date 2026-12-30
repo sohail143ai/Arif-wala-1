@@ -627,3 +627,6 @@ export interface PaymentMethodItem {
   updatedAtMs: number;
 }
 
+
+export interface PlatformSettings { logoUrl?: string; appVersion?: string; minAppVersion?: string; forceUpdate?: boolean; updateUrl?: string; maintenanceMode?: boolean; }
+
