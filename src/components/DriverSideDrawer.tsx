@@ -9,6 +9,7 @@ import {
   MessageSquare,
   Navigation,
   Settings,
+  Share2,
   Shield,
   Star,
   Truck,
@@ -162,11 +163,7 @@ export function DriverSideDrawer({
       Icon: MessageSquare,
       active: false,
       onClick: () => {
-        onOpenSupport?.();
-        onClose();
-      },
-    },
-  ];
+        onOpenSupport?.(); onClose(); } }, { id: 'invite', label: 'Invite', Icon: Share2, active: false, onClick: async () => { const u = 'https://arif-wala-pk.pages.dev'; if (navigator.share) { try { await navigator.share({ title: 'Arifwala PK', text: 'Join Arifwala PK', url: u }); } catch { /* cancelled */ } } else { await navigator.clipboard.writeText(u); onNotify('Invite link copied: ' + u); } } }, ];
 
   return (
     <div
