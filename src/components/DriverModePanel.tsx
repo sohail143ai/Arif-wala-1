@@ -544,20 +544,20 @@ export function DriverModePanel({
                   </div>
                 ) : isOpenCounter ? (
                   <div className="mt-3 space-y-2 rounded-xl bg-slate-50 p-2.5">
-                    <div className="flex items-center gap-1.5">
-                      {[50, 100, 200].map((inc) => (
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[-200, -100, -50, 50, 100, 200].map((inc) => (
                         <button
                           key={inc}
                           type="button"
                           onClick={() =>
                             setCounterDrafts((prev) => ({
                               ...prev,
-                              [req.id]: req.offeredFare + inc,
+                              [req.id]: Math.max(20, req.offeredFare + inc),
                             }))
                           }
                           className="min-h-[34px] flex-1 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-100 cursor-pointer"
                         >
-                          +{formatINR(inc)}
+                          {inc > 0 ? '+' : ''}{formatINR(inc)}
                         </button>
                       ))}
                     </div>
@@ -614,7 +614,7 @@ export function DriverModePanel({
                       onClick={() => setOpenCounterId(req.id)}
                       className="min-h-[42px] rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100 dark:hover:bg-neutral-700 whitespace-nowrap cursor-pointer"
                     >
-                      Bid Higher
+                      Make Offer
                     </button>
                     <button
                       type="button"
