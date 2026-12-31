@@ -28,7 +28,7 @@ export function DriverOfferCard({
   );
 
   const diff = offer.claimedFare - riderOfferedFare;
-  const isExactMatch = diff <= 0;
+  const isExactMatch = diff === 0;
 
   return (
     <article className="rounded-2xl border border-slate-200 bg-white p-4 transition-colors hover:border-slate-300">
@@ -75,10 +75,10 @@ export function DriverOfferCard({
               </div>
               <div
                 className={`text-[11px] font-semibold ${
-                  isExactMatch ? 'text-emerald-700' : 'text-amber-700'
+                  diff <= 0 ? 'text-emerald-700' : 'text-amber-700'
                 }`}
               >
-                {isExactMatch ? 'Matches offer' : `+${formatINR(diff)} counter`}
+                {diff < 0 ? `${formatINR(diff)} below your fare` : isExactMatch ? 'Matches offer' : `+${formatINR(diff)} counter`}
               </div>
             </div>
           </div>
