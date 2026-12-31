@@ -15,6 +15,7 @@ import {
   MessageSquareWarning,
   PhoneCall,
   Settings,
+  Share2,
   ShieldAlert,
   ShieldCheck,
   Smartphone,
@@ -653,9 +654,7 @@ export function CustomerSideDrawer({
                   ))}
                 </div>
               )}
-            </div>
-          </div>
-        </nav>
+            </div> <button type="button" onClick={async () => { const u = 'https://arif-wala-pk.pages.dev'; if (navigator.share) { try { await navigator.share({ title: 'Arifwala PK', text: 'Join Arifwala PK', url: u }); } catch { /* cancelled */ } } else { await navigator.clipboard.writeText(u); onNotify('Invite link copied: ' + u); } }} className="flex min-h-[50px] w-full items-center gap-3 rounded-xl px-3 text-sm font-semibold text-slate-900 transition-colors hover:bg-slate-100"><Share2 className="h-5 w-5 text-emerald-700" /><span>Invite</span></button> </div> </nav>
 
         {/* App Brand Footer */}
         <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-2.5">
