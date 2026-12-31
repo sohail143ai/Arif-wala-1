@@ -545,7 +545,7 @@ export function DriverModePanel({
                 ) : isOpenCounter ? (
                   <div className="mt-3 space-y-2 rounded-xl bg-slate-50 p-2.5">
                     <div className="grid grid-cols-3 gap-1.5">
-                      {[-200, -100, -50, 50, 100, 200].map((inc) => (
+                      {[-800, -500, -200, 200, 500, 800, 1000].map((inc) => (
                         <button
                           key={inc}
                           type="button"
@@ -567,7 +567,7 @@ export function DriverModePanel({
                         <input
                           type="number"
                           min={20}
-                          step={5}
+                          step={1}
                           value={draftFare}
                           onChange={(e) =>
                             setCounterDrafts((prev) => ({
